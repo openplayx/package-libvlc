@@ -39,6 +39,7 @@ fi
 src="${OPX_VLC_SOURCE_DIR:-$root/third_party/vlc-desktop/$target}"
 opx_checkout https://github.com/videolan/vlc.git "$VLC_REVISION" "$src"
 python3 "$root/tool/patch_vlc_contrib.py" "$src"
+python3 "$root/tool/patch_vlc_vmem.py" "$src"
 export PATH="$src/extras/tools/build/bin:$PATH"
 pkg_config_bin="$(command -v pkg-config)"
 export ACLOCAL_PATH="$(dirname "$(dirname "$pkg_config_bin")")/share/aclocal${ACLOCAL_PATH:+:$ACLOCAL_PATH}"

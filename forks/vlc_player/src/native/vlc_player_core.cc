@@ -522,20 +522,8 @@ uint32_t VlcPlayerCore::SetupFormat(char* chroma,
                                     uint32_t* height,
                                     uint32_t* pitches,
                                     uint32_t* lines) {
-  // The decoder may offer a padded coded height (e.g. 256/258 for a
-  // 240-line picture). Request the visible track size so VLC's converter
-  // crops that padding before uploading the RGBA texture.
-  const auto media = player_->media();
-  if (media != nullptr) {
-    for (const auto& track : media->tracks()) {
-      if (track.type() == VLC::MediaTrack::Type::Video && track.width() > 0 &&
-          track.height() > 0) {
-        *width = track.width();
-        *height = track.height();
-        break;
-      }
-    }
-  }
+  // Our vmem output negotiates visible, rotated dimensions. Media tracks may
+  // still be unparsed here, and their unrotated sizes must not override them.
   std::memcpy(chroma, "RGBA", 4);
   pitches[0] = *width * 4;
   lines[0] = *height;
