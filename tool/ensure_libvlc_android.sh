@@ -9,9 +9,16 @@ opx_lock "$root/third_party/.lock-android-build"
 export OPX_FFMPEG_PACKAGE="$(cd "${OPX_FFMPEG_PACKAGE:-$root/../ffmpeg-package}" && pwd)"
 export ANDROID_NDK_HOME="${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME}"
 export OPX_BUILD_JOBS="${OPX_BUILD_JOBS:-$(getconf _NPROCESSORS_ONLN)}"
-bash "$root/tool/prepare_libvlc_android.sh"
 abis=("$@")
 [ ${#abis[@]} -gt 0 ] || abis=(arm64-v8a armeabi-v7a x86_64)
+if [ "${OPX_NATIVE_SDK_ONLY:-0}" = 1 ]; then
+  for abi in "${abis[@]}"; do
+    python3 "$root/tool/verify_libvlc.py" "android-$abi" "$root/third_party/libvlc/android-$abi" "$OPX_FFMPEG_PACKAGE/third_party/ffmpeg/android-$abi"
+  done
+  source "$root/tool/native_sdk_guard.sh"
+  opx_sdk_only "$root/third_party/libvlcjni/libvlc/src/org/videolan/libvlc/LibVLC.java" "$root/third_party/libvlcjni/libvlc/assets/lua" "$root/third_party/libvlcjni/libvlc/res"
+fi
+bash "$root/tool/prepare_libvlc_android.sh"
 for abi in "${abis[@]}"; do
   case "$abi" in arm64-v8a|armeabi-v7a|x86_64) ;; *) echo "Unsupported ABI: $abi" >&2; exit 1 ;; esac
   target="android-$abi"

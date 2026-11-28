@@ -11,6 +11,8 @@ case "$platform" in
   tvos) kit=TVVLCKit; args=(-t -f); targets='tvos-arm64 tvos-sim-arm64' ;;
   *) echo "Unsupported platform: $platform" >&2; exit 1 ;;
 esac
+source "$root/tool/native_sdk_guard.sh"
+opx_sdk_only "$root/$platform/Frameworks/BUILDINFO" "$root/$platform/Frameworks/$kit.xcframework"
 export OPX_FFMPEG_PACKAGE="$(cd "${OPX_FFMPEG_PACKAGE:-$root/../ffmpeg-package}" && pwd)"
 bash "$OPX_FFMPEG_PACKAGE/tool/ensure_ffmpeg_apple.sh" "$platform"
 mkdir -p "$root/third_party"
