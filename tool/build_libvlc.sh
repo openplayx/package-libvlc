@@ -8,6 +8,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/tool/vlc-sources.env"
 source "$root/tool/native_common.sh"
 target="${1:?usage: build_libvlc.sh linux-arm64|linux-x86_64|windows-x86_64}"
+source "$root/tool/native_sdk_guard.sh"
+opx_sdk_only "$root/third_party/libvlc/$target/BUILDINFO" "$root/third_party/libvlc/$target/BUILD_FINGERPRINT" "$root/third_party/libvlc/$target/lib"
 case "$target" in
   android-*) exec bash "$root/tool/ensure_libvlc_android.sh" "${target#android-}" ;;
 esac
