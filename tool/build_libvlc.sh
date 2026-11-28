@@ -47,6 +47,12 @@ export ACLOCAL_PATH="$(dirname "$(dirname "$pkg_config_bin")")/share/aclocal${AC
 [ -f "$src/configure" ] || (cd "$src" && ./bootstrap)
 deps="$src/contrib/opx-$target"
 contrib="$src/contrib/$host"
+if [[ "$target" = windows-* ]]; then
+  # Contrib must not skip a codec because MSYS2 has a host .pc file. The
+  # final VLC configure is restricted to these same target-owned prefixes;
+  # otherwise Opus/Ogg/Vorbis can be "found" here but absent from the bundle.
+  export PKG_CONFIG_LIBDIR="$contrib/lib/pkgconfig:$OPX_FFMPEG_PKGCONFIG"
+fi
 mkdir -p "$deps"
 # Keep VLC's playback dependencies, excluding standalone interfaces and the
 # codec libraries already encapsulated by the shared FFmpeg build.
