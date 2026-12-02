@@ -22,10 +22,21 @@ class PlayerSubtitleTrack {
     required this.id,
     required this.name,
     this.language,
+    this.isDefault,
+    this.isForced,
+    this.isSelected,
   });
   final int id;
   final String name;
   final String? language;
+
+  /// The container's default and forced flags; null when the engine cannot
+  /// report them.
+  final bool? isDefault;
+  final bool? isForced;
+
+  /// Whether the engine shows this track now; null when it cannot tell.
+  final bool? isSelected;
 }
 
 @immutable
@@ -141,6 +152,13 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
       Future.error(UnsupportedError('audio delay'));
   Future<void> setSubtitleDelay(Duration delay) =>
       Future.error(UnsupportedError('subtitle delay'));
+
+  /// Whether [setSubtitleScale] resizes the subtitles.
+  bool get supportsSubtitleScale => false;
+
+  /// Multiplies the subtitle size; 1 is the engine's normal size. Kept for
+  /// later media too. A no-op where [supportsSubtitleScale] is false.
+  Future<void> setSubtitleScale(double scale) async {}
 
   /// PNG bytes of the current video frame.
   Future<Uint8List> takeSnapshot() =>
