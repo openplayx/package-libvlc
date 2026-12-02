@@ -6,6 +6,27 @@ import 'package:vlc_player/vlc_player.dart';
 
 import 'read_speed.dart';
 
+/// Reported from decoded colour metadata and the active display layer.
+@immutable
+class PlayerVideoOutput {
+  const PlayerVideoOutput({
+    this.source = 'unknown',
+    this.hdr = false,
+    this.renderer = 'unknown',
+    this.headroom = 1,
+    this.dynamicMetadata = false,
+    this.edrReady = false,
+    this.fallbackReason,
+  });
+  final String source;
+  final bool hdr;
+  final String renderer;
+  final double headroom;
+  final bool dynamicMetadata;
+  final bool edrReady;
+  final String? fallbackReason;
+}
+
 enum PlaybackStatus { idle, opening, playing, paused, ended, error }
 
 @immutable
@@ -51,7 +72,9 @@ class PlayerSnapshot {
     this.speed = 1,
     this.volume = 100,
     this.readSpeedMBps,
+    this.videoOutput = const PlayerVideoOutput(),
   });
+  final PlayerVideoOutput videoOutput;
   final PlaybackStatus status;
   final Duration position;
   final Duration duration;
@@ -119,6 +142,12 @@ class PlayerStats {
 /// Application-facing contract; native VLC types stay inside this package.
 abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
   PlayerBackend() : super(const PlayerSnapshot());
+
+  /// Completes when the native engine has released its resources.
+  Future<void> close() async {
+    dispose();
+  }
+
   Future<void> open(Uri uri);
   Future<void> play();
   Future<void> pause();
