@@ -62,6 +62,17 @@ def patch(root: Path):
     export USE_FFMPEG=1''')
     replace('--prefix=${VLCROOT}/contrib/${OSSTYLE}${PLATFORM_IDENTIFIER}-${HOST_TRIPLET}-${ARCH} --disable-gpl',
             '--prefix=${VLCROOT}/contrib/${OSSTYLE}${PLATFORM_IDENTIFIER}-${HOST_TRIPLET}-${ARCH} --disable-ffmpeg')
+    # Apple upstream trims SID even though this app already ships GPL codecs.
+    # Require the plugin so a failed dependency check cannot silently omit it.
+    # A failed/interrupted configure still writes config.log. Only the
+    # successful config.status may make the configure cache current.
+    replace('"${VLCROOT}/configure" -nt config.log',
+            '"${VLCROOT}/configure" -nt config.status')
+    replace('"${THIS_SCRIPT_PATH}" -nt config.log',
+            '"${THIS_SCRIPT_PATH}" -nt config.status')
+    replace('--disable-sidplay2', '--enable-sidplay2')
+    replace('        --disable-fluidsynth \\',
+            '        --enable-sid \\\n        --disable-fluidsynth \\')
     replace('        --enable-ad-clauses', '        --disable-x264 --disable-x265 --disable-x262 --disable-postproc --disable-a52 --disable-dca --disable-faad2')
     # Upstream relies on /bin/sh's escape-expanding echo; use explicit printf
     # so module declarations and xcconfig assignments are real separate lines.
@@ -113,6 +124,16 @@ def patch(root: Path):
     if marker not in text:
         text += '\n' + marker + '\nPKGS_FOUND += ffmpeg\nDEPS_ffmpeg :=\n'
     write_if_changed(ffmpeg, text)
+    sid = root / 'libvlc/vlc/contrib/src/sidplay2/rules.mak'
+    text = sid.read_text()
+    text = text.replace('cd $< && $(HOSTVARS) ./configure $(HOSTCONF)',
+                        'cd $< && $(HOSTVARS) CXXFLAGS="$(CXXFLAGS) -fsigned-char" ./configure $(HOSTCONF)')
+    sid_patch = root / 'libvlc/vlc/contrib/src/sidplay2/opx-resid-order.patch'
+    write_if_changed(sid_patch, '--- a/resid/Makefile.am\n+++ b/resid/Makefile.am\n@@ -10,7 +10,7 @@\n noinst_LTLIBRARIES = libresidc.la\n noinst_HEADERS = $(resid_headers)\n \n-all-local:\n+all-local: libresidc.la\n \tln -sf libresidc.la libresid.la\n \n endif\n')
+    apply = '\t$(APPLY) $(SRC)/sidplay2/opx-resid-order.patch'
+    if apply not in text:
+        text = text.replace('\t$(MOVE)', apply + '\n\t$(MOVE)')
+    write_if_changed(sid, text)
 
 
 

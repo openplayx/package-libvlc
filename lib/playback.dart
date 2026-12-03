@@ -1,4 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+
+import 'cdda.dart';
+import 'media_input_error.dart';
+export 'media_input_error.dart';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -353,7 +358,25 @@ class LibVlcBackend extends PlayerBackend {
   }
 
   @override
-  Future<void> open(Uri uri) {
+  Future<void> open(Uri uri) async {
+    var input = uri;
+    var options = mediaOptionsFor(uri);
+    if (uri.path.toLowerCase().endsWith('.cda')) {
+      if (!Platform.isWindows || !uri.isScheme('file')) {
+        throw const MediaInputUnsupported(MediaInputProblem.audioDiscRequired);
+      }
+      final file = File.fromUri(uri);
+      if (await file.length() != 44) {
+        throw const FormatException('Invalid CDA reference size');
+      }
+      final track = CdaTrack.parse(await file.readAsBytes());
+      options = track.optionsFor(
+        uri,
+        windows: true,
+        driveType: opticalDriveType(uri),
+      );
+      input = Uri.parse('cdda://');
+    }
     _session++;
     _readSpeedMeter.reset();
     _readSpeedMBps = null;
@@ -363,7 +386,7 @@ class LibVlcBackend extends PlayerBackend {
     _subtitlePlaybackStatus = null;
     _source = uri;
     return _controller.setMedia(
-      VlcMediaSource(uri: uri, mediaOptions: mediaOptionsFor(uri)),
+      VlcMediaSource(uri: input, mediaOptions: options),
       autoPlay: true,
     );
   }

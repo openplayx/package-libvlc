@@ -40,7 +40,9 @@ def verify(path: Path, rewrite=False):
             symbols = run('nm', '-arch', arch, '-U', str(binary))
             if re.search(r'\b_(?:avcodec|avformat|avutil|av_frame|av_packet|sws|swr)_[a-z]\w*$', symbols, re.M):
                 raise RuntimeError(f'{binary} ({arch}) embeds static FFmpeg symbols')
-            print(f'Verified shared FFmpeg ({arch}): {binary}')
+            if not re.search(r'\b_vlc_entry__demux_sid$', symbols, re.M):
+                raise RuntimeError(f'{binary} ({arch}) omits the required SID module')
+            print(f'Verified shared FFmpeg and SID ({arch}): {binary}')
 
 
 if __name__ == '__main__':
