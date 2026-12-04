@@ -126,33 +126,40 @@ TOOLCHAIN_BLOCK = (
     'list(PREPEND CMAKE_PREFIX_PATH "{prefix}")\n'
     # Config packages (e.g. MSYS2's ZLIBConfig.cmake) only from the contrib.
     'set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)\n'
-    # TEMPORARY diagnostics for the Windows CI investigation.
-    'set(CMAKE_FIND_DEBUG_MODE ON)\n'
 )
+FIND_ROOT = re.compile(r'^set\(CMAKE_FIND_ROOT_PATH (.+)\)$', re.M)
+
+
+def windows_path(path: str) -> str:
+    """/c/ci/x (MSYS) as C:/ci/x, which the native Windows CMake reads."""
+    drive = re.match(r'^/([A-Za-z])(/.*)?$', path)
+    return f'{drive.group(1).upper()}:{drive.group(2) or "/"}' if drive else path
 
 
 def prefer_contrib_prefix(source: Path):
-    """Search the contrib prefix before MSYS2's own on Windows.
+    """Make CMake find the contrib's own libraries on Windows.
 
-    The Windows contribs build natively under MSYS2, so VLC's toolchain file
-    leaves CMake's search modes unrestricted (they are only pinned when
-    cross-compiling). CMake then derives C:/msys64/mingw64 from PATH and finds
-    its libraries before the contrib's: libpng configured against MSYS2's zlib
-    1.4 import archive but compiled with the contrib's zlib.h, and failed. The
-    MinGW system libraries also live in that prefix, so it is put after the
-    contrib prefix rather than ignored; config packages, which system
-    libraries do not use, come from the contrib prefix only. The file's
-    modification time is kept: 37 package targets depend on it, and they are
-    already built correctly.
+    The Windows contribs build natively under MSYS2 with the Visual Studio
+    CMake. VLC writes the contrib prefix into toolchain.cmake as an MSYS path
+    (/c/...) unless BUILD names msys, which it does not with MSYSTEM=MINGW64;
+    the native CMake cannot read that path, so it never searched the contrib
+    and took C:/msys64/mingw64 (derived from PATH) instead: libpng configured
+    against MSYS2's zlib 1.4 import archive but compiled with the contrib's
+    zlib.h, and failed. The prefix is rewritten as C:/... and searched first.
+    MinGW's system libraries live in the MSYS2 prefix, so it stays searchable
+    after the contrib; config packages, which system libraries do not use,
+    come from the contrib only. The file's modification time is kept: 37
+    package targets depend on it, and they are already built correctly.
     """
     for toolchain in source.glob('contrib/opx-windows-*/toolchain.cmake'):
         text = toolchain.read_text()
         base = text.split(TOOLCHAIN_MARKER)[0].rstrip('\n')
-        prefix = re.search(r'^set\(CMAKE_FIND_ROOT_PATH (.+)\)$', base, re.M)
-        if not prefix:
+        root = FIND_ROOT.search(base)
+        if not root:
             raise ValueError(f'{toolchain}: no CMAKE_FIND_ROOT_PATH to prefer')
-        fixed = (base + '\n' + TOOLCHAIN_MARKER + '\n'
-                 + TOOLCHAIN_BLOCK.format(prefix=prefix.group(1)))
+        prefix = windows_path(root.group(1))
+        base = FIND_ROOT.sub(lambda _: f'set(CMAKE_FIND_ROOT_PATH {prefix})', base)
+        fixed = base + '\n' + TOOLCHAIN_MARKER + '\n' + TOOLCHAIN_BLOCK.format(prefix=prefix)
         if fixed == text:
             continue
         stat = toolchain.stat()
