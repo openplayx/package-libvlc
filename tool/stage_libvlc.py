@@ -37,4 +37,4 @@ else:
     definition.write_text(exports)
     dlltool = shutil.which('x86_64-w64-mingw32-dlltool') or 'dlltool'
     subprocess.run([dlltool, '-m', 'i386:x86-64', '-D', 'libvlc.dll', '-d', str(definition),
-                    '-l', str(prefix / 'lib/libvlc.lib')], check=True)
+                    '-l', str(prefix / 'lib/libvlc.lib')], cwd=prefix / 'lib', check=True)
