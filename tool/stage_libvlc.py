@@ -35,5 +35,6 @@ else:
     exports = 'LIBRARY libvlc.dll\nEXPORTS\n' + (Path(source) / 'lib/libvlc.sym').read_text()
     definition = prefix / 'lib/libvlc.def'
     definition.write_text(exports)
-    subprocess.run(['dlltool', '-m', 'i386:x86-64', '-D', 'libvlc.dll', '-d', str(definition),
+    dlltool = shutil.which('x86_64-w64-mingw32-dlltool') or 'dlltool'
+    subprocess.run([dlltool, '-m', 'i386:x86-64', '-D', 'libvlc.dll', '-d', str(definition),
                     '-l', str(prefix / 'lib/libvlc.lib')], check=True)
