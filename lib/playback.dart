@@ -447,32 +447,69 @@ class LibVlcBackend extends PlayerBackend {
   @override
   Future<void> setVolume(int volume) =>
       _controller.setVolume(volume.clamp(0, 100));
+
+  /// Language of each selectable track, by position. libVLC's track
+  /// descriptions carry no language on any platform, only a generated name
+  /// ("Track 1 - [English]"); the media's track info has the container's
+  /// language tag in the same order. Used only when the counts agree, so an
+  /// added external subtitle or a missing parse never shifts languages onto
+  /// the wrong track.
+  Future<List<String?>?> _trackLanguages(
+    List<VlcTrackDescription> tracks, {
+    required bool audio,
+  }) async {
+    try {
+      final info = await _controller.getMediaInfo();
+      final languages = [
+        for (final t in audio ? info.audioTracks : info.subtitleTracks)
+          t.language,
+      ];
+      return languages.length == tracks.length ? languages : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
   @override
-  Future<List<PlayerAudioTrack>> getAudioTracks() async => [
-    for (final track in await _controller.getAudioTracks())
-      // libVLC lists a "Disable" entry with a negative id, which the plugin
-      // refuses to select; muting is done through the volume instead.
-      if (track.id >= 0)
+  Future<List<PlayerAudioTrack>> getAudioTracks() async {
+    // libVLC lists a "Disable" entry with a negative id, which the plugin
+    // refuses to select; muting is done through the volume instead.
+    final tracks = [
+      for (final track in await _controller.getAudioTracks())
+        if (track.id >= 0) track,
+    ];
+    final languages = await _trackLanguages(tracks, audio: true);
+    return [
+      for (final (i, track) in tracks.indexed)
         PlayerAudioTrack(
           id: track.id,
           name: track.name,
-          language: track.language,
+          language: track.language ?? languages?[i],
         ),
-  ];
+    ];
+  }
+
   @override
   Future<void> setAudioTrack(int id) => _controller.setAudioTrack(id);
   @override
-  Future<List<PlayerSubtitleTrack>> getSubtitleTracks() async => [
-    for (final track in await _controller.getSubtitleTracks())
-      // libVLC lists its own "disable" entry with a negative id; the app shows
-      // a dedicated "off" row instead.
-      if (track.id >= 0)
+  Future<List<PlayerSubtitleTrack>> getSubtitleTracks() async {
+    // libVLC lists its own "disable" entry with a negative id; the app shows
+    // a dedicated "off" row instead.
+    final tracks = [
+      for (final track in await _controller.getSubtitleTracks())
+        if (track.id >= 0) track,
+    ];
+    final languages = await _trackLanguages(tracks, audio: false);
+    return [
+      for (final (i, track) in tracks.indexed)
         PlayerSubtitleTrack(
           id: track.id,
           name: track.name,
-          language: track.language,
+          language: track.language ?? languages?[i],
         ),
-  ];
+    ];
+  }
+
   @override
   Future<void> setSubtitleTrack(int id) => _controller.setSubtitleTrack(id);
   @override
