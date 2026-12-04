@@ -45,5 +45,22 @@ class PreferContribPrefixTest(unittest.TestCase):
             self.assertNotIn('PREPEND', toolchain.read_text())
 
 
+
+class TigerTest(unittest.TestCase):
+    def test_tiger_is_not_selected_on_windows(self):
+        with tempfile.TemporaryDirectory() as root:
+            rules = Path(root, 'contrib/src/tiger/rules.mak')
+            rules.parent.mkdir(parents=True)
+            rules.write_text('ifeq ($(call need_pkg,"pangocairo >= 0.16"),)\n'
+                             '# only available if the system has pangocairo\n'
+                             'PKGS += tiger\nendif\n')
+            for _ in range(2):
+                patch_vlc_contrib.drop_tiger_on_windows(Path(root))
+            text = rules.read_text()
+            self.assertTrue(text.startswith('ifndef HAVE_WIN32'))
+            self.assertEqual(text.count('ifndef HAVE_WIN32'), 1)
+            self.assertTrue(text.endswith('endif\nendif\n'))
+
+
 if __name__ == '__main__':
     unittest.main()

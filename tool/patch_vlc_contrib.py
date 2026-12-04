@@ -95,6 +95,7 @@ def patch(source: Path):
         spatial.write_text(text + '\n' + marker + '\nifdef HAVE_WIN32\n'
                            'SPATIALAUDIO_CONF += -DCMAKE_CXX_FLAGS="$(CXXFLAGS) -DMYSOFA_STATIC"\n'
                            'endif\n')
+    drop_tiger_on_windows(source)
     # FindZLIB otherwise prefers the system import archive. libarchive then
     # emits ZLIB_DLL imports, while VLC's plugin links the static zlib archive.
     archive = source / 'contrib/src/libarchive/rules.mak'
@@ -118,6 +119,23 @@ def patch(source: Path):
         fixed = text.replace('if(WIN32 OR (ARCH_IS_ARM64 AND APPLE))', 'if(WIN32 OR ARCH_IS_ARM64)')
         if text != fixed:
             cmake.write_text(fixed)
+
+
+def drop_tiger_on_windows(source: Path):
+    """Tiger is selected "only if the system has pangocairo". On Windows that
+    is MSYS2's own pangocairo (needing a newer fontconfig than the
+    contrib's, so the build fails), and a bundle cannot depend on MSYS2's
+    pango/cairo DLLs anyway. Without tiger, VLC's Kate decoder still builds.
+    """
+    tiger = source / 'contrib/src/tiger/rules.mak'
+    text = tiger.read_text()
+    old = 'ifeq ($(call need_pkg,"pangocairo >= 0.16"),)\n'
+    new = 'ifndef HAVE_WIN32 # OpenPlayX: no MSYS2 pangocairo in Windows bundles\n' + old
+    if new not in text:
+        tiger.write_text(text.replace(old + '# only available if the system has pangocairo\n'
+                                      'PKGS += tiger\nendif\n',
+                                      new + '# only available if the system has pangocairo\n'
+                                      'PKGS += tiger\nendif\nendif\n'))
 
 
 TOOLCHAIN_MARKER = '# OpenPlayX: contrib prefix first on native MSYS2 builds.'
