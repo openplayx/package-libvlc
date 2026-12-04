@@ -131,8 +131,15 @@ if [[ "$target" = windows-* ]]; then
   mkdir -p "$runtime"
   mingw_cc=gcc
   [ "$(uname -s)" = Linux ] && mingw_cc="${host}-gcc"
-  for lib in winpthread stdc++; do cp "$("$mingw_cc" -print-file-name=lib$lib.a)" "$runtime/"; done
+  if [ -f "$contrib/lib/libwinpthread.a" ]; then
+    cp "$contrib/lib/libwinpthread.a" "$runtime/libwinpthread.a"
+  elif [ -f "$contrib/lib/libpthread.a" ]; then
+    cp "$contrib/lib/libpthread.a" "$runtime/libwinpthread.a"
+  else
+    cp "$("$mingw_cc" -print-file-name=libwinpthread.a)" "$runtime/libwinpthread.a"
+  fi
   cp "$runtime/libwinpthread.a" "$runtime/libpthread.a"
+  cp "$("$mingw_cc" -print-file-name=libstdc++.a)" "$runtime/libstdc++.a"
   runtime_flag="$runtime"
   command -v cygpath >/dev/null 2>&1 && runtime_flag="$(cygpath -m "$runtime")"
   export LDFLAGS="-L$runtime_flag -static-libgcc -static-libstdc++"
