@@ -121,6 +121,14 @@ def patch(source: Path):
 
 
 TOOLCHAIN_MARKER = '# OpenPlayX: contrib prefix first on native MSYS2 builds.'
+# Rewritten when it differs: replaces an earlier block from the marker on.
+TOOLCHAIN_BLOCK = (
+    'list(PREPEND CMAKE_PREFIX_PATH "{prefix}")\n'
+    # Config packages (e.g. MSYS2's ZLIBConfig.cmake) only from the contrib.
+    'set(CMAKE_FIND_ROOT_PATH_MODE_PACKAGE ONLY)\n'
+    # TEMPORARY diagnostics for the Windows CI investigation.
+    'set(CMAKE_FIND_DEBUG_MODE ON)\n'
+)
 
 
 def prefer_contrib_prefix(source: Path):
@@ -132,19 +140,23 @@ def prefer_contrib_prefix(source: Path):
     its libraries before the contrib's: libpng configured against MSYS2's zlib
     1.4 import archive but compiled with the contrib's zlib.h, and failed. The
     MinGW system libraries also live in that prefix, so it is put after the
-    contrib prefix rather than ignored. The file's modification time is kept:
-    37 package targets depend on it, and they are already built correctly.
+    contrib prefix rather than ignored; config packages, which system
+    libraries do not use, come from the contrib prefix only. The file's
+    modification time is kept: 37 package targets depend on it, and they are
+    already built correctly.
     """
     for toolchain in source.glob('contrib/opx-windows-*/toolchain.cmake'):
         text = toolchain.read_text()
-        if TOOLCHAIN_MARKER in text:
-            continue
-        prefix = re.search(r'^set\(CMAKE_FIND_ROOT_PATH (.+)\)$', text, re.M)
+        base = text.split(TOOLCHAIN_MARKER)[0].rstrip('\n')
+        prefix = re.search(r'^set\(CMAKE_FIND_ROOT_PATH (.+)\)$', base, re.M)
         if not prefix:
             raise ValueError(f'{toolchain}: no CMAKE_FIND_ROOT_PATH to prefer')
+        fixed = (base + '\n' + TOOLCHAIN_MARKER + '\n'
+                 + TOOLCHAIN_BLOCK.format(prefix=prefix.group(1)))
+        if fixed == text:
+            continue
         stat = toolchain.stat()
-        toolchain.write_text(text.rstrip('\n') + '\n' + TOOLCHAIN_MARKER + '\n'
-                             f'list(PREPEND CMAKE_PREFIX_PATH "{prefix.group(1)}")\n')
+        toolchain.write_text(fixed)
         os.utime(toolchain, ns=(stat.st_atime_ns, stat.st_mtime_ns))
 
 
