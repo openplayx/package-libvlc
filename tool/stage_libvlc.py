@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Stage relocatable desktop runtime libraries; FFmpeg remains its owner's asset."""
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -38,3 +39,7 @@ else:
     dlltool = shutil.which('x86_64-w64-mingw32-dlltool') or 'dlltool'
     subprocess.run([dlltool, '-m', 'i386:x86-64', '-D', 'libvlc.dll', '-d', str(definition),
                     '-l', str(prefix / 'lib/libvlc.lib')], cwd=prefix / 'lib', check=True)
+    # Remove build-tree contrib -L flags from installed pkg-config metadata so the SDK stays relocatable.
+    for pc in (prefix / 'lib/pkgconfig').glob('*.pc'):
+        cleaned = re.sub(r'[ \t]*-L\S*/contrib/\S+', '', pc.read_text())
+        pc.write_text(cleaned)
