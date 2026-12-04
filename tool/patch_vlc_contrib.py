@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Use package-ffmpeg for contrib dependencies too (notably SoXR)."""
+import os
+import re
 from pathlib import Path
 import sys
 
@@ -118,5 +120,34 @@ def patch(source: Path):
             cmake.write_text(fixed)
 
 
+TOOLCHAIN_MARKER = '# OpenPlayX: contrib prefix first on native MSYS2 builds.'
+
+
+def prefer_contrib_prefix(source: Path):
+    """Search the contrib prefix before MSYS2's own on Windows.
+
+    The Windows contribs build natively under MSYS2, so VLC's toolchain file
+    leaves CMake's search modes unrestricted (they are only pinned when
+    cross-compiling). CMake then derives C:/msys64/mingw64 from PATH and finds
+    its libraries before the contrib's: libpng configured against MSYS2's zlib
+    1.4 import archive but compiled with the contrib's zlib.h, and failed. The
+    MinGW system libraries also live in that prefix, so it is put after the
+    contrib prefix rather than ignored. The file's modification time is kept:
+    37 package targets depend on it, and they are already built correctly.
+    """
+    for toolchain in source.glob('contrib/opx-windows-*/toolchain.cmake'):
+        text = toolchain.read_text()
+        if TOOLCHAIN_MARKER in text:
+            continue
+        prefix = re.search(r'^set\(CMAKE_FIND_ROOT_PATH (.+)\)$', text, re.M)
+        if not prefix:
+            raise ValueError(f'{toolchain}: no CMAKE_FIND_ROOT_PATH to prefer')
+        stat = toolchain.stat()
+        toolchain.write_text(text.rstrip('\n') + '\n' + TOOLCHAIN_MARKER + '\n'
+                             f'list(PREPEND CMAKE_PREFIX_PATH "{prefix.group(1)}")\n')
+        os.utime(toolchain, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+
+
 if __name__ == '__main__':
     patch(Path(sys.argv[1]))
+    prefer_contrib_prefix(Path(sys.argv[1]))

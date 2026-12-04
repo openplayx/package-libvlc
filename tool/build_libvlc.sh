@@ -68,6 +68,12 @@ native_build=()
 [[ "$target" != linux-* ]] || native_build=(--build="$host")
 (cd "$deps" && ../bootstrap "${native_build[@]}" --host="$host" --prefix="$contrib" "${contrib_args[@]}")
 printf 'PKG_CONFIG_PATH := %s\n' "$OPX_FFMPEG_PKGCONFIG" > "$deps/config.mak"
+if [[ "$target" = windows-* ]]; then
+  # The contrib prefix must come before MSYS2's in CMake searches
+  # (patch_vlc_contrib.py prefer_contrib_prefix), before any package builds.
+  make -C "$deps" toolchain.cmake > /dev/null
+  python3 "$root/tool/patch_vlc_contrib.py" "$src"
+fi
 # Check one dependency at a time, keeping parallel compilation inside each
 # package. The checker invalidates only changed recipes and their dependents.
 dependency_args=(--directory "$deps" --report "${OPX_VLC_DEPENDENCY_REPORT:-$root/build/dependency-checks/$target}"
