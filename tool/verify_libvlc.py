@@ -18,7 +18,8 @@ def verify(target, prefix, ffmpeg):
         tc = next(ndk.glob('*/bin'))
         tool, nm = str(tc / 'llvm-readelf'), str(tc / 'llvm-nm')
     elif windows:
-        tool = os.environ.get('OPX_OBJDUMP', shutil.which('objdump') or 'x86_64-w64-mingw32-objdump')
+        tool = os.environ.get('OPX_OBJDUMP', shutil.which('x86_64-w64-mingw32-objdump') or shutil.which('objdump') or 'x86_64-w64-mingw32-objdump')
+        nm = os.environ.get('OPX_NM', shutil.which('x86_64-w64-mingw32-nm') or shutil.which('nm') or 'nm')
     libraries = sorted({p.resolve() for p in prefix.rglob('*') if p.is_file() and
                         (p.name.endswith('.dll') if windows else '.so' in p.name)})
     expected = {}
@@ -52,6 +53,12 @@ def verify(target, prefix, ffmpeg):
             for name in imports:
                 if name.lower() not in packaged and not (system / name).is_file() and not name.lower().startswith(('api-ms-win-', 'ext-ms-win-')):
                     raise RuntimeError(f'{lib} imports an unbundled DLL: {name}')
+        elif windows:
+            forbidden = {'libgcc_s_seh-1.dll', 'libstdc++-6.dll', 'libwinpthread-1.dll',
+                         'zlib1.dll', 'libiconv-2.dll', 'libintl-8.dll'}
+            for name in imports:
+                if name.lower() in forbidden:
+                    raise RuntimeError(f'{lib} imports an unbundled MinGW DLL: {name}')
         if android and 'libc++_shared.so' in imports and not (prefix / 'lib/libc++_shared.so').is_file():
             raise RuntimeError(f'{lib} requires the unbundled C++ runtime')
         for name in imports:

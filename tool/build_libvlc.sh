@@ -15,7 +15,7 @@ case "$target" in
 esac
 case "$target:$(uname -s)" in
   linux-arm64:Linux|linux-x86_64:Linux) host="$(gcc -dumpmachine)" ;;
-  windows-x86_64:MINGW*|windows-x86_64:MSYS*) host=x86_64-w64-mingw32 ;;
+  windows-x86_64:MINGW*|windows-x86_64:MSYS*|windows-x86_64:Linux) host=x86_64-w64-mingw32 ;;
   *) echo "Build $target on its matching Linux or MSYS2 host" >&2; exit 1 ;;
 esac
 case "$target:$(uname -m)" in
@@ -129,9 +129,13 @@ if [[ "$target" = windows-* ]]; then
   # shared. A global -static would select another FFmpeg's static archives.
   runtime="$build/runtime"
   mkdir -p "$runtime"
-  for lib in winpthread stdc++; do cp "$(gcc -print-file-name=lib$lib.a)" "$runtime/"; done
+  mingw_cc=gcc
+  [ "$(uname -s)" = Linux ] && mingw_cc="${host}-gcc"
+  for lib in winpthread stdc++; do cp "$("$mingw_cc" -print-file-name=lib$lib.a)" "$runtime/"; done
   cp "$runtime/libwinpthread.a" "$runtime/libpthread.a"
-  export LDFLAGS="-L$(cygpath -m "$runtime") -static-libgcc -static-libstdc++"
+  runtime_flag="$runtime"
+  command -v cygpath >/dev/null 2>&1 && runtime_flag="$(cygpath -m "$runtime")"
+  export LDFLAGS="-L$runtime_flag -static-libgcc -static-libstdc++"
   flags+=(--disable-macosx --disable-sdl-image)
 fi
 (cd "$build" && "$src/configure" "${flags[@]}")
