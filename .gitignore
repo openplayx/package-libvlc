@@ -13,3 +13,5 @@ __pycache__/
 macos/Frameworks/
 ios/Frameworks/
 tvos/Frameworks/
+# Stray file left by a mistyped shell command
+/tool/hile *
