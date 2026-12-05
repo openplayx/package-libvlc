@@ -93,7 +93,11 @@ def planner(previous=()) -> str:
     lines = ['.PHONY: opx-check-plan', 'opx-check-plan: ; @:']
     lines += ['OPX_PREVIOUS_PACKAGES := ' + ' '.join(sorted(previous)),
               'OPX_CHECK_PACKAGES := $(sort $(PKGS) $(foreach p,$(PKGS_ALL),$(if $(wildcard .$(p)),$(p))) $(filter $(PKGS_ALL),$(OPX_PREVIOUS_PACKAGES)))',
-              '$(foreach p,$(OPX_CHECK_PACKAGES),$(info OPX_PLAN|$(p)|$(filter $(OPX_CHECK_PACKAGES),$(DEPS_$(p)))))']
+              '$(foreach p,$(OPX_CHECK_PACKAGES),$(info OPX_PLAN|$(p)|$(filter $(OPX_CHECK_PACKAGES),$(DEPS_$(p)))))',
+              # Built by default: selected, installed by a stamp, or a previous
+              # package whose own installed .pc took it out of PKGS.
+              '$(info OPX_WANTED|$(sort $(PKGS) $(foreach p,$(PKGS_ALL),$(if $(wildcard .$(p)),$(p)))'
+              ' $(filter $(PKGS_FOUND),$(OPX_PREVIOUS_PACKAGES))))']
     lines += [f'$(info OPX_CONFIG|{key}|$({key}))' for key in CONFIG_KEYS]
     lines += ['$(info OPX_CONFIG|CC_VERSION|$(shell $(CC) --version 2>/dev/null | head -n1))',
               '$(info OPX_CONFIG|CXX_VERSION|$(shell $(CXX) --version 2>/dev/null | head -n1))']
@@ -188,8 +192,18 @@ def main() -> int:
     if probe.returncode:
         raise RuntimeError(f'contrib plan failed; see {report / "plan-stderr.log"}')
     packages, configuration = parse_plan(probe.stdout)
-    selected = set(filter(None, args.only.split(','))) or set(packages)
+    wanted = next((line.split('|', 1)[1].split() for line in probe.stdout.splitlines()
+                   if line.startswith('OPX_WANTED|')), list(packages))
+    selected = set(filter(None, args.only.split(','))) or (set(wanted) & packages.keys())
     order = topology(packages, selected)
+    if not args.only:
+        # A pending invalidation of a package that is no longer selected,
+        # installed or needed (e.g. a recipe change deselected it after it
+        # failed) would otherwise be built on every run.
+        stale = set(state.get('invalidated', [])) - set(order)
+        if stale:
+            print(f'dropping deselected package(s): {" ".join(sorted(stale))}', flush=True)
+            state['invalidated'] = sorted(set(state['invalidated']) - stale)
     if args.list:
         print('\n'.join(order))
         return 0

@@ -120,6 +120,19 @@ include ../src/*/rules.mak
             self.assertEqual([p['package'] for p in summary['packages']], ['a', 'b', 'c'])
             self.assertEqual((build / 'builds.log').read_text().split(),
                              ['a', 'b', 'c', 'd', 'b', 'c', 'b', 'c'])
+            # A failed package that a recipe change then deselects is dropped
+            # from a full run instead of being retried forever.
+            makefile.write_text(makefile.read_text().replace('PKGS = a d', 'PKGS = a d e')
+                                .replace('PKGS_ALL = a b c d', 'PKGS_ALL = a b c d e'))
+            (source / 'e').mkdir()
+            (source / 'e/rules.mak').write_text('.e: e-src\n\t@false\ne-src:\n\t@mkdir -p $@\n')
+            result, summary, _ = run('e-fails')
+            self.assertNotEqual(result.returncode, 0)
+            makefile.write_text(makefile.read_text().replace('PKGS = a d e', 'PKGS = a d'))
+            result, summary, _ = run('e-deselected')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('dropping deselected package(s): e', result.stdout)
+            self.assertNotIn('e', [p['package'] for p in summary['packages']])
 
 
 if __name__ == '__main__':
