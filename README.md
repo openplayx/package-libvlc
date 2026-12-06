@@ -87,6 +87,36 @@ its dependents, preserving unrelated packages. Compiler/configuration changes
 require a separate source cache. System-provided libraries are not rebuilt by
 this check; final DLL/ELF verification and playback tests remain separate.
 
+## Source patch replay checks
+
+Android and desktop source preparation automatically fixes XCB's Python tab
+indentation and xcb-proto's autotools/pkg-config prefix handling. Repeated runs
+keep one valid tab-conversion command and remove the malformed duplicate from
+older managed caches. Recipe changes enter the existing build fingerprints.
+
+With the pinned upstream Git objects and checksum-verified AOSP cpu-features
+inputs already cached locally, run:
+
+```sh
+python3 -m unittest discover -s tool -p 'test_*.py'
+python3 tool/verify_source_replay.py
+```
+
+The replay uses temporary ordinary clones, without changing existing source
+caches or creating Git worktrees. It checks all 201 archived source paths,
+repeated preparation and unexpected extra source changes. One existing Tiger
+recipe compatibility guard absent from the historical Linux cache is checked
+separately, for 202 checked paths in total. It normalizes one
+machine-specific cpu-features directory and explicitly expects removal of one
+historically broken duplicate command; the original archival patches are kept
+unchanged. Details are in `tool/source-snapshots/2026-12-07/` and the generated
+`build/source-replay-report.json`.
+
+These checks cover source preparation and executable Make recipe tests, not
+full cross-platform native compilation. SDK-only packaging still uses its
+locked SDK; including source changes in that mode requires a separately
+rebuilt SDK and updated lock.
+
 ## Usage
 
 The app uses it as a sibling path dependency (CI checks it out as the

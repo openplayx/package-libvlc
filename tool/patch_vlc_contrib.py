@@ -7,6 +7,7 @@ import sys
 
 
 def patch(source: Path):
+    patch_xcb(source)
     main = source / 'contrib/src/main.mak'
     text = main.read_text().replace('PKG_CONFIG_PATH := /usr/share/pkgconfig',
                                     'PKG_CONFIG_PATH := $(OPX_FFMPEG_PKGCONFIG)')
@@ -119,6 +120,51 @@ def patch(source: Path):
         fixed = text.replace('if(WIN32 OR (ARCH_IS_ARM64 AND APPLE))', 'if(WIN32 OR ARCH_IS_ARM64)')
         if text != fixed:
             cmake.write_text(fixed)
+
+
+
+XCB_TAB_FIX = ("\tpython3 -c 'from pathlib import Path; "
+               'p=Path("$</src/c_client.py"); '
+               "p.write_text(p.read_text().expandtabs(8))'\n")
+# An earlier manual experiment stripped the Python path's quotes in the shell.
+XCB_BAD_TAB_FIX = ('\tpython3 -c "from pathlib import Path; '
+                   'p=Path("$</src/c_client.py"); '
+                   'p.write_text(p.read_text().expandtabs(8))"\n')
+XCB_PC_FIX = ("\tsed -i.bak 's/$${PYTHON_PREFIX}/$${prefix}/g' "
+              '$(PREFIX)/lib/pkgconfig/xcb-proto.pc\n')
+
+
+def patch_xcb(source: Path):
+    """Make the pinned XCB recipes work with current Python/autotools.
+
+    Keep a single shell-safe tab conversion; regenerate xcb-proto's configure
+    script and fix its installed pkg-config prefix without expanding Make or
+    shell variables prematurely. Validate both recipes before changing either.
+    """
+    proto = source / 'contrib/src/xcb-proto/rules.mak'
+    client = source / 'contrib/src/xcb/rules.mak'
+    proto_text, client_text = proto.read_text(), client.read_text()
+    proto_anchor, client_anchor = '.xcb-proto: xcb-proto\n', '.xcb: libxcb\n'
+    install = '\t+$(MAKEBUILD) install\n'
+    if proto_text.count(proto_anchor) != 1 or client_text.count(client_anchor) != 1:
+        raise RuntimeError('Unrecognized XCB recipe targets')
+    before, body = proto_text.split(proto_anchor)
+    if body.count(install) != 1:
+        raise RuntimeError('Unrecognized xcb-proto install step')
+    body = ''.join(line for line in body.splitlines(keepends=True)
+                   if line not in ('\t$(RECONF)\n', XCB_PC_FIX))
+    fixed_proto = before + proto_anchor + '\t$(RECONF)\n' + body.replace(install, install + XCB_PC_FIX)
+    before, body = client_text.split(client_anchor)
+    for line in body.splitlines(keepends=True):
+        if 'src/c_client.py' in line and 'expandtabs' in line and line not in (XCB_TAB_FIX, XCB_BAD_TAB_FIX):
+            raise RuntimeError('Unrecognized XCB tab-conversion command')
+    body = ''.join(line for line in body.splitlines(keepends=True)
+                   if line not in (XCB_TAB_FIX, XCB_BAD_TAB_FIX))
+    fixed_client = before + client_anchor + XCB_TAB_FIX + body
+    if proto_text != fixed_proto:
+        proto.write_text(fixed_proto)
+    if client_text != fixed_client:
+        client.write_text(fixed_client)
 
 
 def drop_tiger_on_windows(source: Path):

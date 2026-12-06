@@ -1,0 +1,20 @@
+{
+  "corrections": [
+    {
+      "snapshot": "libvlcjni-vlc",
+      "path": "contrib/src/xcb/rules.mak",
+      "archived_sha256": "a475d9b325e6f7d6eeab83257c65de7ce9aa3e174716bc46065adbc26fc172f6",
+      "expected_sha256": "36069a98eeb529b248225ce9e450e4269f1e430af841cd06eedd58b3c7bc2ac8",
+      "reason": "Remove the duplicate shell-quoted command which loses the Python path quotes; retain one valid tab conversion."
+    }
+  ],
+  "additional_files": [
+    {
+      "snapshot": "vlc-linux-arm64",
+      "path": "contrib/src/tiger/rules.mak",
+      "base_sha256": "ab432af856174caa40fdb9b1af82a8d872421590ac29d22ba143e24e334cdd49",
+      "expected_sha256": "c19ed113ee8b4506cb0d4f1b026b9a80e651f8eb2d3790a031410790f022c9de",
+      "reason": "Existing committed MSYS2 pangocairo compatibility guard also changes this Linux recipe text; the historical Linux source snapshot predates its application."
+    }
+  ]
+}

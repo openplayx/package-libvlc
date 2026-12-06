@@ -25,7 +25,7 @@ class FrameworkVerificationTest(unittest.TestCase):
                             '-install_name', f'@rpath/lib{lib}.63.dylib',
                             '-o', str(self.root / f'lib{lib}.dylib')], check=True)
 
-    def framework(self, static_ffmpeg=False, private_ffmpeg=False):
+    def framework(self, static_ffmpeg=False, private_ffmpeg=False, sid=True):
         xc = self.root / 'Test.xcframework'
         fw = xc / 'macos-arm64' / 'Test.framework'
         (fw / 'Versions/A/Resources').mkdir(parents=True)
@@ -40,6 +40,7 @@ class FrameworkVerificationTest(unittest.TestCase):
                           + '\nunsigned test(void) { return '
                           + ' + '.join(f'{lib}_version()' for lib in self.libs) + '; }\n'
                           + 'void avformat_OpenDemux(void) {}\n'
+                          + ('void vlc_entry__demux_sid(void) {}\n' if sid else '')
                           + ('unsigned avcodec_version(void) { return 1; }\n' if static_ffmpeg else '')
                           + ('__attribute__((used)) static unsigned av_frame_alloc(void) { return 1; }\n' if private_ffmpeg else ''))
         subprocess.run(['xcrun', 'clang', '-dynamiclib', str(source),
@@ -56,6 +57,10 @@ class FrameworkVerificationTest(unittest.TestCase):
         xc = self.framework()
         verify(xc, rewrite=True)
         verify(xc)
+
+    def test_rejects_missing_sid_module(self):
+        with self.assertRaisesRegex(RuntimeError, 'omits the required SID module'):
+            verify(self.framework(sid=False), rewrite=True)
 
     def test_rejects_embedded_static_ffmpeg(self):
         with self.assertRaisesRegex(RuntimeError, 'embeds static FFmpeg'):

@@ -73,6 +73,29 @@ CFLAGS='-O2 -g -std=gnu17' python3 -X utf8 tool/check_vlc_contrib.py --directory
 编译器或配置变化需要独立源码缓存。系统提供的库不在这里重编，最终 DLL / ELF
 依赖检查和播放冒烟仍需分别通过。
 
+## 源码补丁重放验证
+
+Android 与桌面源码准备会自动修复 XCB 的 Python 制表符缩进，以及 xcb-proto 的
+autotools／pkg-config 前缀问题。重复执行只保留一条正确的制表符转换命令，并移除
+旧缓存里的错误重复命令；脚本变化会进入现有构建指纹。
+
+本地已有固定版本的上游 Git 对象和校验通过的 AOSP cpu-features 缓存后，可执行：
+
+```sh
+python3 -m unittest discover -s tool -p 'test_*.py'
+python3 tool/verify_source_replay.py
+```
+
+验证使用普通临时克隆，不创建 Worktree，也不修改已有源码缓存。检查覆盖归档的
+201 项源码路径、重复执行和意外新增的源码改动；历史 Linux 缓存未包含的一处
+既有 Tiger 兼容规则另作明确校验，共检查 202 项路径。一处 cpu-features 本机目录会做
+路径归一化；一处历史错误重复命令按明确的新哈希验证删除，原始归档补丁不改写。
+说明位于 `tool/source-snapshots/2026-12-07/`，结果输出到
+`build/source-replay-report.json`。
+
+这些检查验证源码准备及 Make 命令执行，不代表全平台原生编译完成。SDK-only 打包
+仍使用锁定的 SDK，需要另行重建 SDK 并更新锁文件，源码修复才会进入该 SDK。
+
 ## 使用
 
 App 以同级目录 path 依赖引用（CI 以 `package-libvlc` companion 检出）：
