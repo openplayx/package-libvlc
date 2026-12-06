@@ -1,0 +1,243 @@
+diff --git a/contrib/src/asdcplib/port-to-nettle.patch b/contrib/src/asdcplib/port-to-nettle.patch
+index d52adfe46f102e0f442671263f6dcd6f8f91c220..b7407456f9cd89d8c36d44e67517cd27b0d8a2fd 100644
+--- a/contrib/src/asdcplib/port-to-nettle.patch
++++ b/contrib/src/asdcplib/port-to-nettle.patch
+@@ -919,7 +919,8 @@ new file mode 100644
+ index 0000000..0d9d1e4
+ --- /dev/null
+ +++ b/src/nettle_map.h
+-@@ -0,0 +1,14 @@
++@@ -0,0 +1,19 @@
+++#include <nettle/version.h>
+ +#include <nettle/aes.h>
+ +#include <nettle/sha1.h>
+ +#include <nettle/bignum.h>
+@@ -929,7 +930,11 @@ index 0000000..0d9d1e4
+ +typedef sha1_ctx SHA_CTX;
+ +#define SHA1_Init(x) sha1_init(x)
+ +#define SHA1_Update(a,b,c)  sha1_update(a,c,b)
+-+#define SHA1_Final(a,b) sha1_digest(b, sizeof(a), a)
+++#if NETTLE_VERSION_MAJOR >= 4
+++#define SHA1_Final(a,b) sha1_digest(b, a)
+++#else
+++#define SHA1_Final(a,b) sha1_digest(b, SHA1_DIGEST_SIZE, a)
+++#endif
+ +#define AES_encrypt(a,b,c)  aes128_encrypt(c, sizeof(a), b, a)
+ +#define AES_decrypt(a, b, c) aes128_decrypt(c, sizeof(a), b, a)
+ +#define AES_decrypt(a, b, c) aes128_decrypt(c, sizeof(a), b, a)
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index e4b5595b5943dcff075c7a6289862de3f9a11f0c..c00c6831b0c3f6a32650eb8219ce67cf38fcbb50 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -272,3 +272,7 @@ endif
+ 	+$(MAKEBUILD)
+ 	+$(MAKEBUILD) install-libs install-headers
+ 	touch $@
++
++# OpenPlayX: FFmpeg is supplied by package-ffmpeg.
++PKGS_FOUND += ffmpeg
++DEPS_ffmpeg :=
+diff --git a/contrib/src/fluidlite/rules.mak b/contrib/src/fluidlite/rules.mak
+index 31e4680987999aafc9304ad51eed80deb87309da..ede3289d3965c176d768112879abeb0062b2f67b 100644
+--- a/contrib/src/fluidlite/rules.mak
++++ b/contrib/src/fluidlite/rules.mak
+@@ -21,7 +21,7 @@ $(TARBALLS)/fluidlite-$(FLUID_HASH).tar.xz:
+ DEPS_fluidlite = vorbis $(DEPS_vorbis)
+ 
+ fluidlite: fluidlite-$(FLUID_HASH).tar.xz .sum-fluidlite
+-	$(UNPACK)
++	$(RM) -R $@ $(UNPACK_DIR) && tar --exclude='$(UNPACK_DIR)/example/FluidLite' -xJof $<
+ 	$(APPLY) $(SRC)/fluidlite/0001-pkg-config-add-FLUIDLITE_STATIC-define-when-using-th.patch
+ 	$(call pkg_static,"fluidlite.pc.in")
+ 	$(MOVE)
+diff --git a/contrib/src/libarchive/rules.mak b/contrib/src/libarchive/rules.mak
+index 587f52b367e56759da6e294478f5842bc151e7fc..f71cb1f0e0b269dcb6692fd7f5f9f05d9beb16e1 100644
+--- a/contrib/src/libarchive/rules.mak
++++ b/contrib/src/libarchive/rules.mak
+@@ -49,3 +49,8 @@ libarchive: libarchive-$(LIBARCHIVE_VERSION).tar.xz .sum-libarchive
+ 	+$(CMAKEBUILD)
+ 	$(CMAKEINSTALL)
+ 	touch $@
++
++# OpenPlayX: static zlib consumer on Windows.
++ifdef HAVE_WIN32
++LIBARCHIVE_CONF += -DZLIB_USE_STATIC_LIBS=ON
++endif
+diff --git a/contrib/src/live555/rules.mak b/contrib/src/live555/rules.mak
+index 580020ccae0a5e2b0843d0040c17b87a2fb3e62a..f8875e65bef91db375a7cefb2c3d94b2174b7d38 100644
+--- a/contrib/src/live555/rules.mak
++++ b/contrib/src/live555/rules.mak
+@@ -62,7 +62,7 @@ endif
+ live555: UNPACK_DIR=live
+ live555: $(LIVE555_FILE) .sum-live555
+ 	rm -rf $(UNPACK_DIR)
+-	$(UNPACK)
++	$(RM) -R $@ $(UNPACK_DIR) && tar --exclude='live/testProgs/whiteroom.mp3' -xzof $<
+ 
+ 	# Change permissions to patch and sed the source
+ 	chmod -R u+w $(UNPACK_DIR)
+diff --git a/contrib/src/main.mak b/contrib/src/main.mak
+index 01041febce2207f6597cc31774eaa1d3523f2921..aaab37e70996e3fc444115b55616d71fc2df41da 100644
+--- a/contrib/src/main.mak
++++ b/contrib/src/main.mak
+@@ -253,7 +253,7 @@ PKG_CONFIG ?= pkg-config
+ ifdef HAVE_CROSS_COMPILE
+ # This inhibits .pc file from within the cross-compilation toolchain sysroot.
+ # Hopefully, nobody ever needs that.
+-PKG_CONFIG_PATH := /usr/share/pkgconfig
++PKG_CONFIG_PATH := $(OPX_FFMPEG_PKGCONFIG)
+ PKG_CONFIG_LIBDIR := /usr/$(HOST)/lib/pkgconfig
+ export PKG_CONFIG_LIBDIR
+ endif
+@@ -275,7 +275,7 @@ endif
+ SVN ?= $(error subversion client (svn) not found!)
+ 
+ ifeq ($(shell curl --version >/dev/null 2>&1 || echo FAIL),)
+-download = curl -f -L --retry 3 --output "$@" -- "$(1)"
++download = curl -sS -f -L --retry 3 --output "$@" -- "$(1)"
+ else ifeq ($(shell wget --version >/dev/null 2>&1 || echo FAIL),)
+ download = (rm -f $@.tmp && \
+ 	wget --passive -c -p -O $@.tmp "$(1)" && \
+@@ -528,7 +528,7 @@ else
+ MESON = $(HOSTTOOLS) meson setup $(MESONFLAGS)
+ endif
+ MESONCLEAN = rm -rf $</build
+-MESONBUILD = meson compile -C $</build $(MESON_BUILD) $(MESONCOMPILEFLAGS) && meson install -C $</build
++MESONBUILD = meson compile -C $</build -j $(OPX_BUILD_JOBS) $(MESON_BUILD) $(MESONCOMPILEFLAGS) && meson install --no-rebuild -C $</build
+ 
+ ifeq ($(V),1)
+ CMAKE += -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
+diff --git a/contrib/src/mpg123/rules.mak b/contrib/src/mpg123/rules.mak
+index 978269164f4da14e3879a6b43b274e852b82edae..edeb64322c2c0b0afb431f430690f0ba13506acc 100644
+--- a/contrib/src/mpg123/rules.mak
++++ b/contrib/src/mpg123/rules.mak
+@@ -21,6 +21,7 @@ mpg123: mpg123-$(MPG123_VERSION).tar.bz2 .sum-mpg123
+ 	# fix llvm-mingw ARM/AArch64 build
+ 	$(APPLY) $(SRC)/mpg123/0001-ports-cmake-Fix-detecting-asm-align-directives-in-cm.patch
+ 	$(APPLY) $(SRC)/mpg123/0002-ports-cmake-Fix-building-ARM-assembly-for-Windows-fo.patch
++	$(APPLY) $(SRC)/mpg123/opx-arm64-fpu.patch
+ 	$(MOVE)
+ 
+ .mpg123: mpg123 toolchain.cmake
+diff --git a/contrib/src/regex/rules.mak b/contrib/src/regex/rules.mak
+index 158c7e6e6b4995e2c42198a4f499f0706a7c3ef5..0f92453b97e9eed1107c59bebe55ce8bd4530459 100644
+--- a/contrib/src/regex/rules.mak
++++ b/contrib/src/regex/rules.mak
+@@ -21,7 +21,7 @@ regex: regex-$(REGEX_VERSION).tar.gz .sum-regex
+ .regex: regex
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE)
+-	+$(MAKEBUILD) subirs=
++	+$(MAKEBUILD) subirs= CFLAGS="$(CFLAGS)"
+ 	cd $(BUILD_DIR) && $(AR) rcvu libregex.a regex.o && $(RANLIB) libregex.a
+ 	mkdir -p $(PREFIX)/include/ && cp $</regex.h $(PREFIX)/include
+ 	mkdir -p $(PREFIX)/lib/ && cp $(BUILD_DIR)/libregex.a $(PREFIX)/lib
+diff --git a/contrib/src/sidplay2/rules.mak b/contrib/src/sidplay2/rules.mak
+index 0d5d35fc5d58bd09f70471ea22153c0f95df40d9..9215dd61d29b7b57764cc1261a2de9d328591701 100644
+--- a/contrib/src/sidplay2/rules.mak
++++ b/contrib/src/sidplay2/rules.mak
+@@ -26,6 +26,7 @@ sidplay-libs: sidplay-libs-$(SID_VERSION).tar.gz .sum-sidplay2
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-string.patch
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-fix-overflow.patch
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-cxxtest.patch
++	$(APPLY) $(SRC)/sidplay2/opx-resid-alias-dependency.patch
+ 	$(MOVE)
+ 
+ .sidplay2: sidplay-libs
+@@ -41,7 +42,7 @@ sidplay-libs: sidplay-libs-$(SID_VERSION).tar.gz .sum-sidplay2
+ 	do \
+ 		(cd $</$$d && $(AUTORECONF) -fiv -I unix $(ACLOCAL_AMFLAGS)) || exit $$? ; \
+ 	done
+-	cd $< && $(HOSTVARS) ./configure $(HOSTCONF)
++	cd $< && $(HOSTVARS) CXXFLAGS="$(CXXFLAGS) -fsigned-char" ./configure $(HOSTCONF)
+ 	$(MAKE) -C $<
+ 	$(MAKE) -C $< install
+ 	cp -- $(PREFIX)/lib/sidplay/builders/* "$(PREFIX)/lib/"
+diff --git a/contrib/src/spatialaudio/rules.mak b/contrib/src/spatialaudio/rules.mak
+index f174ae8dc923df5b2af7f13cf55f99fd0bd690f5..0f087b16a10efc1ee0f08684cf0c8ef69e8621c6 100644
+--- a/contrib/src/spatialaudio/rules.mak
++++ b/contrib/src/spatialaudio/rules.mak
+@@ -30,3 +30,8 @@ SPATIALAUDIO_CONF := -DMYSOFA_ROOT_DIR=$(PREFIX) -DHAVE_MIT_HRTF=OFF \
+ 	+$(CMAKEBUILD)
+ 	$(CMAKEINSTALL)
+ 	touch $@
++
++# OpenPlayX: static mysofa consumer on Windows.
++ifdef HAVE_WIN32
++SPATIALAUDIO_CONF += -DCMAKE_CXX_FLAGS="$(CXXFLAGS) -DMYSOFA_STATIC"
++endif
+diff --git a/contrib/src/xcb-proto/rules.mak b/contrib/src/xcb-proto/rules.mak
+index 39bdfefa50c733adedd23e9cdc05cda0e51b6fec..fd2dbe85a03f41a608b85a782cbca93088d222ac 100644
+--- a/contrib/src/xcb-proto/rules.mak
++++ b/contrib/src/xcb-proto/rules.mak
+@@ -17,8 +17,10 @@ xcb-proto: xcb-proto-$(XCB_PROTO_VERSION).tar.bz2 .sum-xcb-proto
+ 	$(MOVE)
+ 
+ .xcb-proto: xcb-proto
++	$(RECONF)
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE)
+ 	+$(MAKEBUILD)
+ 	+$(MAKEBUILD) install
++	sed -i.bak 's/$${PYTHON_PREFIX}/$${prefix}/g' $(PREFIX)/lib/pkgconfig/xcb-proto.pc
+ 	touch $@
+diff --git a/contrib/src/xcb/rules.mak b/contrib/src/xcb/rules.mak
+index 531310d581674b1dc55241d95d90b0bb7b4af4e1..821d5ed4157d131fa3a973b0b22204b997bf6cc4 100644
+--- a/contrib/src/xcb/rules.mak
++++ b/contrib/src/xcb/rules.mak
+@@ -53,6 +53,7 @@ XCBCONF := \
+ DEPS_xcb = xau $(DEPS_xau) xcb-proto $(DEPS_xcb-proto)
+ 
+ .xcb: libxcb
++	python3 -c 'from pathlib import Path; p=Path("$</src/c_client.py"); p.write_text(p.read_text().expandtabs(8))'
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE) $(XCBCONF)
+ 	+$(MAKEBUILD)
+diff --git a/modules/video_output/vmem.c b/modules/video_output/vmem.c
+index a046d7c33e9b06e319e381df6b1ad3a113c7574c..14276c62246c3f67befa3e1d125b175b374109f4 100644
+--- a/modules/video_output/vmem.c
++++ b/modules/video_output/vmem.c
+@@ -140,6 +140,9 @@ static int Open(vlc_object_t *object)
+     video_format_ApplyRotation(&fmt, &vd->fmt);
+ 
+     if (setup != NULL) {
++        /* OpenPlayX: callbacks consume visible pixels, not decoder padding. */
++        fmt.i_width = fmt.i_visible_width;
++        fmt.i_height = fmt.i_visible_height;
+         char chroma[5];
+ 
+         memcpy(chroma, &fmt.i_chroma, 4);
+diff --git a/contrib/src/mpg123/opx-arm64-fpu.patch b/contrib/src/mpg123/opx-arm64-fpu.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8e91e0ad6da2d0695ca60a5c3049dc809bae77f
+--- /dev/null
++++ b/contrib/src/mpg123/opx-arm64-fpu.patch
+@@ -0,0 +1,11 @@
++--- a/ports/cmake/src/CMakeLists.txt
+++++ b/ports/cmake/src/CMakeLists.txt
++@@ -196,7 +196,7 @@
++ check_cpu_arch_arm32(ARCH_IS_ARM32)
++ check_cpu_arch_arm64(ARCH_IS_ARM64)
++ 
++-if(WIN32 OR (ARCH_IS_ARM64 AND APPLE))
+++if(WIN32 OR ARCH_IS_ARM64)
++     set(HAVE_FPU 1)
++ else()
++     cmake_host_system_information(RESULT HAVE_FPU QUERY HAS_FPU)
+diff --git a/contrib/src/sidplay2/opx-resid-alias-dependency.patch b/contrib/src/sidplay2/opx-resid-alias-dependency.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..14416fb82c54239efac2f43c9743c5c8a9354e2b
+--- /dev/null
++++ b/contrib/src/sidplay2/opx-resid-alias-dependency.patch
+@@ -0,0 +1,11 @@
++--- a/resid/Makefile.am
+++++ b/resid/Makefile.am
++@@ -10,7 +10,7 @@
++ noinst_LTLIBRARIES = libresidc.la
++ noinst_HEADERS = $(resid_headers)
++ 
++-all-local:
+++all-local: libresidc.la
++ 	ln -sf libresidc.la libresid.la
++ 
++ endif

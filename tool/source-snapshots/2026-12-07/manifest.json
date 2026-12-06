@@ -1,0 +1,885 @@
+{
+  "description": "Archival source diffs from managed native caches; not an additional build patch series.",
+  "snapshots": [
+    {
+      "name": "libvlcjni-build",
+      "source_directory": "third_party/libvlcjni",
+      "upstream": "https://code.videolan.org/videolan/libvlcjni.git",
+      "base_revision": "0c32e70aff29b01a67f5c734f9f7fd72070bbe7b",
+      "patch": "libvlcjni-build.patch",
+      "patch_sha256": "4bde5a8b0a20d7b39d09d700e7af31d6764d5ccf4fff28833ed500f488300494",
+      "tracked_changes": 1,
+      "untracked_source_files": 0,
+      "excluded_build_state": [],
+      "files": [
+        {
+          "path": "buildsystem/compile-libvlc.sh",
+          "sha256": "cb6cf82a284bad3bec9f43fc0fae62250c42fe7515e09d51c8dd9186325dac9f"
+        }
+      ]
+    },
+    {
+      "name": "libvlcjni-vlc",
+      "source_directory": "third_party/libvlcjni/vlc",
+      "upstream": "https://github.com/videolan/vlc.git",
+      "base_revision": "84177b2273abc5c4300234e6e18b55a4d2dd5a03",
+      "patch": "libvlcjni-vlc.patch",
+      "patch_sha256": "7ed76c46d382a6da269362232450a060e0c8b087166ab896e22d6426dd7e8d3c",
+      "tracked_changes": 71,
+      "untracked_source_files": 9,
+      "excluded_build_state": [
+        ".opx-jni-patches"
+      ],
+      "files": [
+        {
+          "path": "compat/sendmsg.c",
+          "sha256": "248e51e637f7a620ff9590b40e84d46c9ba5270f64bd5a55f61214dab4460523"
+        },
+        {
+          "path": "configure.ac",
+          "sha256": "22c798a3320eb6d48fe308be6c377be03185d52898762f0a176f3f6547ec88ac"
+        },
+        {
+          "path": "contrib/src/asdcplib/port-to-nettle.patch",
+          "sha256": "07feda652364f7e5548682e1f6f1491051d3da97635ea53229157758999a0394"
+        },
+        {
+          "path": "contrib/src/ffmpeg/rules.mak",
+          "sha256": "0f30ccb8825ff44e753a11f27e28a9d7fb67f863cfa1dfd9ae36cbbe0c9d9099"
+        },
+        {
+          "path": "contrib/src/fluidlite/rules.mak",
+          "sha256": "70535d91956462de3b12bab57d8e427f8017efdf04afd766ecb2edeeef9e91a4"
+        },
+        {
+          "path": "contrib/src/libarchive/rules.mak",
+          "sha256": "99be906dff7ac7daa50a9597f79cd4b6c04458b3cae4d879089d90a331636d27"
+        },
+        {
+          "path": "contrib/src/live555/rules.mak",
+          "sha256": "c943f0fe2d5c92a8b452b35f4619fc0fc32116b4fc1d2d0b605f6184709fde3c"
+        },
+        {
+          "path": "contrib/src/main.mak",
+          "sha256": "2a1a19b164145c0525b001b68eaa01a476ae28ee665b1db053264ea9db4c1c6d"
+        },
+        {
+          "path": "contrib/src/mpg123/opx-arm64-fpu.patch",
+          "sha256": "04f49816867bef91bfd18b3bc94276aac3d3c06a4ec26e55ef572025e742f9b4"
+        },
+        {
+          "path": "contrib/src/mpg123/rules.mak",
+          "sha256": "360f1790fbb52a89d6089952258c82e2b229239e19667d248e7e688eef302d93"
+        },
+        {
+          "path": "contrib/src/regex/rules.mak",
+          "sha256": "daff3b3a19c8303e1d047d7b772acb58bcbf1ffd3cd2bd4d17c89c3140bf87e8"
+        },
+        {
+          "path": "contrib/src/sidplay2/opx-resid-alias-dependency.patch",
+          "sha256": "8d4f6ba998a88a3534a14142aa38e31a1100c6f89e81f22c2ce10c29dea518e3"
+        },
+        {
+          "path": "contrib/src/sidplay2/rules.mak",
+          "sha256": "b171f7a2edcf932dba173b2e579f99b14993c463d7415f30f40167833d00f0f6"
+        },
+        {
+          "path": "contrib/src/spatialaudio/rules.mak",
+          "sha256": "537e208f285d5949fe05cad20db979ee6ad95f7cf6cd5f927da5d521b8f48539"
+        },
+        {
+          "path": "contrib/src/tiger/rules.mak",
+          "sha256": "c19ed113ee8b4506cb0d4f1b026b9a80e651f8eb2d3790a031410790f022c9de"
+        },
+        {
+          "path": "contrib/src/vpx/rules.mak",
+          "sha256": "97e2b7374cb0a8d36661471355d8be2e9a4640b03e5cbda9422beeb1e850da71"
+        },
+        {
+          "path": "contrib/src/xcb-proto/rules.mak",
+          "sha256": "84c9a5913b94ce1249b6992f20f8c3b6fee08eb01b3b46c8f9c36d57a13dc901"
+        },
+        {
+          "path": "contrib/src/xcb/rules.mak",
+          "sha256": "a475d9b325e6f7d6eeab83257c65de7ce9aa3e174716bc46065adbc26fc172f6"
+        },
+        {
+          "path": "include/vlc/libvlc_events.h",
+          "sha256": "6614b347bc983b775c3e71925f885b551082bc8bd9e4768e29f3fbfa5c4a365c"
+        },
+        {
+          "path": "include/vlc/libvlc_media_player.h",
+          "sha256": "023f65f48aeb87411fd580308bc68d1fdbbc4587062b4d008107bfea81ad25b4"
+        },
+        {
+          "path": "include/vlc/libvlc_picture.h",
+          "sha256": "6da9b8306e325e327fda361847edcc0996a7ab23b11dbe3fe54d891cc6e46fb7"
+        },
+        {
+          "path": "include/vlc/vlc.h",
+          "sha256": "34020052c1cff7a9a859cb4283a9f9a05ccbbcdd0d46c783d35b2a07f58632bd"
+        },
+        {
+          "path": "include/vlc_demux.h",
+          "sha256": "dfeaa1d21e749086c7eab3c128002933a7ed4aa3d92343b480b23da1184f25bf"
+        },
+        {
+          "path": "include/vlc_events.h",
+          "sha256": "f1fe87f6343e30091dce2ceaf9d11df705f3367be4dffdece6242161ea0607e1"
+        },
+        {
+          "path": "include/vlc_input.h",
+          "sha256": "c7d8206b0e10bf50ac7f1b95da5dc92ef05f523b05a1c9c1e4e248acb8787112"
+        },
+        {
+          "path": "include/vlc_list.h",
+          "sha256": "70b21dccabe421f02dd472fa0a294a2cdc4cf260d6e3f88a13a844559078d91a"
+        },
+        {
+          "path": "include/vlc_network.h",
+          "sha256": "0277a0ea390a059cf5711a6cba3a6f5f491104eb3028280946cfed5b357dfbe9"
+        },
+        {
+          "path": "lib/Makefile.am",
+          "sha256": "5d46486d206a76f8c1f2e6a2e8ebd532b6a8464c230e4e7bdd226931eec65a5a"
+        },
+        {
+          "path": "lib/libvlc.sym",
+          "sha256": "9a6172619dd736269e4da0355dce74705246bc5b4f1d10d277dd8011e58bece2"
+        },
+        {
+          "path": "lib/libvlc_internal.h",
+          "sha256": "6cc46b246502d3e87ebeb72d5f3d9a56079e28e1d74ff312042c92a721fe618d"
+        },
+        {
+          "path": "lib/media.c",
+          "sha256": "79789d0c5bce5bfa962d20ce9bac7d6da3471e363f382bba87baa14a369b35fd"
+        },
+        {
+          "path": "lib/media_discoverer.c",
+          "sha256": "6564640e73c078c28fab7e562bb761190085d5f9dc04dbf32147bec9f36da377"
+        },
+        {
+          "path": "lib/media_list.c",
+          "sha256": "516b814c34ebc0d4bef2d8507dead16d8136efeefb730d9be67a811c0550115c"
+        },
+        {
+          "path": "lib/media_list_player.c",
+          "sha256": "b2f4192c4ff437b580ea37d367a5e2b3e4038489add997b3eee89821f378f87a"
+        },
+        {
+          "path": "lib/media_player.c",
+          "sha256": "3ea14bec0c0affae9922162300b38f8c5bcdfe5e2de4d138c00f89879f75f540"
+        },
+        {
+          "path": "lib/picture.c",
+          "sha256": "b2d69fa553c02d9d45cbc04184696ed996ba46e641ea063ca2d2d8637fdfe7da"
+        },
+        {
+          "path": "lib/picture_internal.h",
+          "sha256": "66687fa00bd910ecc633ddff39611c04b2d1b1d74f56e8612653db1052505916"
+        },
+        {
+          "path": "modules/access/Makefile.am",
+          "sha256": "937a806cc414e28b326e296205aa32c126a84a20d4dd42a88d504e2e08a254d2"
+        },
+        {
+          "path": "modules/access/attachment.c",
+          "sha256": "5b03c2707afc150c80e2d52c4ae1b57b69acd117aaf65f953aed2c9e61575c73"
+        },
+        {
+          "path": "modules/access/bluray.c",
+          "sha256": "bcbf273151b0c7ab29aea3e742bf044ff7155709394d472ba062d80733745d03"
+        },
+        {
+          "path": "modules/access/cache.c",
+          "sha256": "c385d781b599b1e1786a74e2df4244425361cac870923063cc3bd9985aee7d16"
+        },
+        {
+          "path": "modules/access/cache.h",
+          "sha256": "2893d01e6927b8cf4a476765d3a8af10ac336c4d4e2f63ea43a7f33709cad0eb"
+        },
+        {
+          "path": "modules/access/dsm/access.c",
+          "sha256": "c98edf89522f823f3344aecd4b86e294cddc76a73d6e3bee650e132466d9fdc4"
+        },
+        {
+          "path": "modules/access/ftp.c",
+          "sha256": "d221dad81f3dcfac2bad047a8cbfc93b5d114ad2f282c7d6d0d5607d8985f567"
+        },
+        {
+          "path": "modules/access/http.c",
+          "sha256": "c030b31bc222a612d961c691d0cc9d04dfb9cd8d37f653981e9791e42064d07a"
+        },
+        {
+          "path": "modules/access/live555.cpp",
+          "sha256": "bb7bfb1f308d9257bcb10ce270339d6d154f5cdf6beed07a35c4134a71570143"
+        },
+        {
+          "path": "modules/access/sftp.c",
+          "sha256": "ba3448341cc1969d5bb421638506fc4660028f108484aad5d5092296fdb58bc3"
+        },
+        {
+          "path": "modules/access/smb.c",
+          "sha256": "f9f6451d71244a79f2eb68d51d6648add0a2b44066bde85c78aea28148554ecb"
+        },
+        {
+          "path": "modules/access/smb2.c",
+          "sha256": "66067c9fa747424cc839f25d45ae10cc6ec9ef91eaf31d7e6eb3943a7a75c8d7"
+        },
+        {
+          "path": "modules/access_output/file.c",
+          "sha256": "f88a16ea5310a28d5aa41b378e1172d29d33cc41ee51224d15422bf330969151"
+        },
+        {
+          "path": "modules/audio_output/audiotrack.c",
+          "sha256": "9b5511219a79b77175bb9a14e3f16813ca95a3701dbf84a0c98e20bb5598599e"
+        },
+        {
+          "path": "modules/codec/libass.c",
+          "sha256": "98a2d5c66605772f537259dd2e76936e59a88ff5543a5b529776946de45a7ae0"
+        },
+        {
+          "path": "modules/codec/subsusf.c",
+          "sha256": "f7b45a76454fd9db85fe325bd521795c41d76548d4c797c1386cdb418e76e6a5"
+        },
+        {
+          "path": "modules/demux/adaptive/http/HTTPConnection.cpp",
+          "sha256": "261dbf0cf7145da0d4ea7abf8e3f60f79fb460083a4b47e38fd6638c35f3b84d"
+        },
+        {
+          "path": "modules/demux/avformat/demux.c",
+          "sha256": "0e04aae769ba570041b926c3e460cca2c06b926b2c264b3df759dd63a80b078c"
+        },
+        {
+          "path": "modules/demux/avi/avi.c",
+          "sha256": "7817036a2a6d0a947b4ff670505051360904edbe02ff2367bf4b442700d732f1"
+        },
+        {
+          "path": "modules/demux/flac.c",
+          "sha256": "779731ff784d99cc4c9413787d9840f4449387740dfc31ad0b2b170ce216b9f0"
+        },
+        {
+          "path": "modules/demux/mkv/demux.cpp",
+          "sha256": "3846a8f76a27d0a60a1f2d48927c7ef3f620ceedb3b4e6c0e05b1cc453ef7817"
+        },
+        {
+          "path": "modules/demux/mkv/demux.hpp",
+          "sha256": "59c4a2829c2ade49d11f9a8d4416cb096f8400e77e04b8b911e916520bd06603"
+        },
+        {
+          "path": "modules/demux/mkv/matroska_segment_parse.cpp",
+          "sha256": "88067b6f53e8b586d5afd0123a5bb581c43a315e61ad28fbc16aaf58f3c74237"
+        },
+        {
+          "path": "modules/demux/mkv/mkv.cpp",
+          "sha256": "1bcd0c0042afb3b8f6a03118f2dddbe2e78396ae715e681a3878dcc7ca6522b5"
+        },
+        {
+          "path": "modules/demux/mkv/mkv.hpp",
+          "sha256": "cd678c18bb7fda6134bc3d08492624a4eb3a783d35538286c5882f9950742ee1"
+        },
+        {
+          "path": "modules/demux/mp4/mp4.c",
+          "sha256": "2bfeda1e298100ac0deba722d1da725a5f850fcbaf6521dee6150924658e327f"
+        },
+        {
+          "path": "modules/demux/mpeg/ts.c",
+          "sha256": "22e79d8324336c57e4edfd3b5b4b8fc9e75c79b3fbb0f0372ceec026dbb4cbc1"
+        },
+        {
+          "path": "modules/demux/ogg.c",
+          "sha256": "1e5ee5a8b45333dc535380facc3e0aae5dd79161a348133c627697bc88930e98"
+        },
+        {
+          "path": "modules/services_discovery/upnp.cpp",
+          "sha256": "e127f4db3e59805c036250676718d931dcee904156b8c11b42c5b549798bf3d0"
+        },
+        {
+          "path": "modules/services_discovery/upnp.hpp",
+          "sha256": "a1ff44f4a2d09ecb68afabcd3661399dcec2c4bc007faf71039283645d9a2fc8"
+        },
+        {
+          "path": "modules/text_renderer/freetype/fonts/android.c",
+          "sha256": "b596859b1f311e701e353131a365a9691c713c2d8c531bd5d3f51e6d0e5de232"
+        },
+        {
+          "path": "modules/text_renderer/freetype/freetype.c",
+          "sha256": "d3fa1b8324c0b1637e4b5f9038cac502fda949b50baf142a9d0006175712b566"
+        },
+        {
+          "path": "src/Makefile.am",
+          "sha256": "ed80e517e2c02920a205e7a1c796516c840eb3bd16e164077d7265ce8d28d2ca"
+        },
+        {
+          "path": "src/input/attachment.c",
+          "sha256": "f1697ed378443a1729d4466e5bd69b63d64c3665b7f594f9cc7bceff9d501de0"
+        },
+        {
+          "path": "src/input/control.c",
+          "sha256": "eaa6e3e5523065512f5cc22e4c905fe0f449f91f4ba224ce8f49685e601c8779"
+        },
+        {
+          "path": "src/input/es_out.c",
+          "sha256": "a28be8d4c6d1e9b2e5c7799c9c1ea1b2aaf9cae3b4f2a2a52d5591974283dcac"
+        },
+        {
+          "path": "src/input/input.c",
+          "sha256": "d277560b150e23094f2a977c5bf571be2ab4f723076f91579fb9c3407990cf15"
+        },
+        {
+          "path": "src/input/input_internal.h",
+          "sha256": "e590df264646ab47d7241c7808dd937571edf2ce1fe4db7c37d036cdf1bd7614"
+        },
+        {
+          "path": "src/input/meta.c",
+          "sha256": "396bc13daa5506e42d47ab5b82eb934db2d0af10280f6a9f789ccf416cabe3e7"
+        },
+        {
+          "path": "src/input/stream.c",
+          "sha256": "94f1436cb96ed95466be77b52b42c99e342e0dba07afeee69340ee970f9b8cab"
+        },
+        {
+          "path": "src/libvlccore.sym",
+          "sha256": "9f83cad5dc08b928a8c2f3a92cd79bbe5618318a7ab8a3bf05a1d1491c30fbeb"
+        },
+        {
+          "path": "src/misc/keystore.c",
+          "sha256": "d804da2a50c918a0b90c74780512a6ed221259e0ba87ed45bf098b5871491553"
+        },
+        {
+          "path": "src/network/tls.c",
+          "sha256": "5f7f00b674b3bda627267e32270b78131da24e202e3941d340b9878cdbd65cc7"
+        }
+      ]
+    },
+    {
+      "name": "vlc-linux-arm64",
+      "source_directory": "third_party/vlc-desktop/linux-arm64",
+      "upstream": "https://github.com/videolan/vlc.git",
+      "base_revision": "6de05adcbaf2e8b85fe86aad4169393098628119",
+      "patch": "vlc-linux-arm64.patch",
+      "patch_sha256": "7d69f661aa4551124c2d6ecce7d5038ac61881ef0d5d3d86407cc1cd273b9aca",
+      "tracked_changes": 13,
+      "untracked_source_files": 2,
+      "excluded_build_state": [],
+      "files": [
+        {
+          "path": "contrib/src/asdcplib/port-to-nettle.patch",
+          "sha256": "07feda652364f7e5548682e1f6f1491051d3da97635ea53229157758999a0394"
+        },
+        {
+          "path": "contrib/src/ffmpeg/rules.mak",
+          "sha256": "0f30ccb8825ff44e753a11f27e28a9d7fb67f863cfa1dfd9ae36cbbe0c9d9099"
+        },
+        {
+          "path": "contrib/src/fluidlite/rules.mak",
+          "sha256": "70535d91956462de3b12bab57d8e427f8017efdf04afd766ecb2edeeef9e91a4"
+        },
+        {
+          "path": "contrib/src/libarchive/rules.mak",
+          "sha256": "99be906dff7ac7daa50a9597f79cd4b6c04458b3cae4d879089d90a331636d27"
+        },
+        {
+          "path": "contrib/src/live555/rules.mak",
+          "sha256": "c943f0fe2d5c92a8b452b35f4619fc0fc32116b4fc1d2d0b605f6184709fde3c"
+        },
+        {
+          "path": "contrib/src/main.mak",
+          "sha256": "2a1a19b164145c0525b001b68eaa01a476ae28ee665b1db053264ea9db4c1c6d"
+        },
+        {
+          "path": "contrib/src/mpg123/opx-arm64-fpu.patch",
+          "sha256": "04f49816867bef91bfd18b3bc94276aac3d3c06a4ec26e55ef572025e742f9b4"
+        },
+        {
+          "path": "contrib/src/mpg123/rules.mak",
+          "sha256": "360f1790fbb52a89d6089952258c82e2b229239e19667d248e7e688eef302d93"
+        },
+        {
+          "path": "contrib/src/regex/rules.mak",
+          "sha256": "daff3b3a19c8303e1d047d7b772acb58bcbf1ffd3cd2bd4d17c89c3140bf87e8"
+        },
+        {
+          "path": "contrib/src/sidplay2/opx-resid-alias-dependency.patch",
+          "sha256": "8d4f6ba998a88a3534a14142aa38e31a1100c6f89e81f22c2ce10c29dea518e3"
+        },
+        {
+          "path": "contrib/src/sidplay2/rules.mak",
+          "sha256": "b171f7a2edcf932dba173b2e579f99b14993c463d7415f30f40167833d00f0f6"
+        },
+        {
+          "path": "contrib/src/spatialaudio/rules.mak",
+          "sha256": "537e208f285d5949fe05cad20db979ee6ad95f7cf6cd5f927da5d521b8f48539"
+        },
+        {
+          "path": "contrib/src/xcb-proto/rules.mak",
+          "sha256": "84c9a5913b94ce1249b6992f20f8c3b6fee08eb01b3b46c8f9c36d57a13dc901"
+        },
+        {
+          "path": "contrib/src/xcb/rules.mak",
+          "sha256": "36069a98eeb529b248225ce9e450e4269f1e430af841cd06eedd58b3c7bc2ac8"
+        },
+        {
+          "path": "modules/video_output/vmem.c",
+          "sha256": "96a3b33e18272928932f8dcdb7834b05cf5047dfeabb991e5db0d321d6251c5e"
+        }
+      ]
+    },
+    {
+      "name": "vlckit-build",
+      "source_directory": "third_party/vlckit",
+      "upstream": "https://github.com/videolan/vlckit.git",
+      "base_revision": "a213fd113c5c014556b40765966e77d439f0ddf9",
+      "patch": "vlckit-build.patch",
+      "patch_sha256": "356cc7131f20a6e617a870a545344f15adb3db3ca7d1daa948b489179bd4ee4c",
+      "tracked_changes": 1,
+      "untracked_source_files": 0,
+      "excluded_build_state": [],
+      "files": [
+        {
+          "path": "buildMobileVLCKit.sh",
+          "sha256": "9511f8f66339a2638d092b7688a1a0289f3d0143d4f7aa73115d1b26c33b05d4"
+        }
+      ]
+    },
+    {
+      "name": "vlckit-vlc",
+      "source_directory": "third_party/vlckit/libvlc/vlc",
+      "upstream": "https://github.com/videolan/vlc.git",
+      "base_revision": "6de05adcbaf2e8b85fe86aad4169393098628119",
+      "patch": "vlckit-vlc.patch",
+      "patch_sha256": "fe6930052b2cea8d10361e3199f94bf5246c3c36bb8f2577ffa627313447d8ed",
+      "tracked_changes": 84,
+      "untracked_source_files": 20,
+      "excluded_build_state": [
+        ".opx-patches",
+        "contrib/AppleTVOS-aarch64/",
+        "contrib/AppleTVSimulator-aarch64/",
+        "contrib/MacOSX-aarch64/",
+        "contrib/MacOSX-x86_64/",
+        "contrib/iPhoneOS-aarch64/",
+        "contrib/iPhoneSimulator-aarch64/",
+        "contrib/iPhoneSimulator-x86_64/"
+      ],
+      "files": [
+        {
+          "path": "configure.ac",
+          "sha256": "be783ce9201edd1bb5cd1b2ad4b60c654e382c730cd5351b005894af5f704f7d"
+        },
+        {
+          "path": "contrib/src/ffmpeg/patch-as-patch-can.patch",
+          "sha256": "5867a78a3eec004e22a5205f952de717445381295e465ebe7c2918fdf6d39a05"
+        },
+        {
+          "path": "contrib/src/ffmpeg/rules.mak",
+          "sha256": "6024f7a6aee896f5f17c03f8b74ed4dedd2b6079dbeab5c286ca52d1317a0e16"
+        },
+        {
+          "path": "contrib/src/libebur128/SHA512SUMS",
+          "sha256": "fd192fc3fef3e7fb8ac7a07676f1353c657b47a73ac05571f194ac97b259cb23"
+        },
+        {
+          "path": "contrib/src/libebur128/rules.mak",
+          "sha256": "f2c3b7a1f5212f6ac61ebf8353f9f548e7a2d8da42968ff27ca6ed020913c1a4"
+        },
+        {
+          "path": "contrib/src/live555/DISABLE_LOOPBACK_IP_ADDRESS_CHECK.patch",
+          "sha256": "4b545dd02851a29bd0d6b8ab2ede911d79f9375b59d86a2a26995f642591f4f1"
+        },
+        {
+          "path": "contrib/src/live555/SHA512SUMS",
+          "sha256": "6a66160c11361dc1d5b5d4f3f1a5c4b388a971e60a517c2897b621a105dc54c5"
+        },
+        {
+          "path": "contrib/src/live555/add-pkgconfig-file.patch",
+          "sha256": "4cb159d384523cc5d7eaf908bd6421ae76db1aae1320dd9c445a7522cebd7cf4"
+        },
+        {
+          "path": "contrib/src/live555/android-no-ifaddrs.patch",
+          "deleted": true
+        },
+        {
+          "path": "contrib/src/live555/expose_server_string.patch",
+          "sha256": "b591406f83dc939f08ed9f44e269460cadba5965f31dcd18614c607c9b7548e0"
+        },
+        {
+          "path": "contrib/src/live555/groupsock-fix-hostname-lookup-on-iOS.patch",
+          "sha256": "9bc221be994ddf302239bfe5d60f863ba3b8c52de761f4a65aef1249dc414042"
+        },
+        {
+          "path": "contrib/src/live555/in_addr-s_addr-field.patch",
+          "sha256": "987475d939fcbb8af95f967d2e016ac47ee60da5e68fada06bbb1f488cd1022a"
+        },
+        {
+          "path": "contrib/src/live555/live555-formatmessage.patch",
+          "deleted": true
+        },
+        {
+          "path": "contrib/src/live555/live555-nosignal.patch",
+          "sha256": "5825b815ca060a6fc40ce7feaed94d87c1475371d0314fecfaeceb6b8ab14d95"
+        },
+        {
+          "path": "contrib/src/live555/live555-vista-inet.patch",
+          "deleted": true
+        },
+        {
+          "path": "contrib/src/live555/mingw-static-libs.patch",
+          "sha256": "9e2939ec35fb6cf5b461799f9fcfea25f73d6541e61636561e624c928422e04d"
+        },
+        {
+          "path": "contrib/src/live555/no-null-reference.patch",
+          "sha256": "51b7580f7fe5bb35c998308832b018d7c4d2b63980fb4b813909f0e6487909c2"
+        },
+        {
+          "path": "contrib/src/live555/rules.mak",
+          "sha256": "f5eecbde8d6f7d9fa121282be14c2f12913fe793397c898726611fb2f92f14ff"
+        },
+        {
+          "path": "contrib/src/live555/winstore.patch",
+          "sha256": "65d7f5c98312d3589daa4360ae8124be8e4b2160820f1b488ca7f0fc15dc08ad"
+        },
+        {
+          "path": "contrib/src/main.mak",
+          "sha256": "79642b96af8053c58352f98833f46661e69c2d8e46802ee6fc71093f2ba51276"
+        },
+        {
+          "path": "contrib/src/sidplay2/opx-resid-order.patch",
+          "sha256": "8d4f6ba998a88a3534a14142aa38e31a1100c6f89e81f22c2ce10c29dea518e3"
+        },
+        {
+          "path": "contrib/src/sidplay2/rules.mak",
+          "sha256": "53ab6b0c09d94fd78bc48b0fcb9bc1c2126f1efe4c67b47764394f7910b25a9a"
+        },
+        {
+          "path": "contrib/src/smb2/0001-smb2-avoid-MD5-symbol-conflict.patch",
+          "sha256": "275bccfc88275e01ab97c3838984298b7a4d5ba050eb421fa41485691fd57d3e"
+        },
+        {
+          "path": "contrib/src/smb2/rules.mak",
+          "sha256": "6a8f5edb0f8f796089f7e3760a4e78dd6d892f4f6138aeb49ee8b64e2fe0967c"
+        },
+        {
+          "path": "include/vlc/libvlc_events.h",
+          "sha256": "188e6f31d12330181a513eea27d1d3bcaa69be9a0da5b43c73c1206877065e90"
+        },
+        {
+          "path": "include/vlc/libvlc_media.h",
+          "sha256": "1f9346b40b6fb3299b752e788a92f31f38ae58e1852c92c2832db8c88e988c91"
+        },
+        {
+          "path": "include/vlc/libvlc_media_player.h",
+          "sha256": "a68e90037a4a85bc893f2c01d87a27a475e0b7bbd35b337a27d8df7bc5187dff"
+        },
+        {
+          "path": "include/vlc/libvlc_picture.h",
+          "sha256": "6da9b8306e325e327fda361847edcc0996a7ab23b11dbe3fe54d891cc6e46fb7"
+        },
+        {
+          "path": "include/vlc/vlc.h",
+          "sha256": "34020052c1cff7a9a859cb4283a9f9a05ccbbcdd0d46c783d35b2a07f58632bd"
+        },
+        {
+          "path": "include/vlc_aout.h",
+          "sha256": "bc96b72412add3134575c17b18caa228fbf354bca1740301e815735bda3bfdb6"
+        },
+        {
+          "path": "include/vlc_configuration.h",
+          "sha256": "d7593653b1cd067efb86e6a9c4cf7aa6187e369dc5a2d180c6881fd4fcc77513"
+        },
+        {
+          "path": "include/vlc_demux.h",
+          "sha256": "dfeaa1d21e749086c7eab3c128002933a7ed4aa3d92343b480b23da1184f25bf"
+        },
+        {
+          "path": "include/vlc_events.h",
+          "sha256": "f1fe87f6343e30091dce2ceaf9d11df705f3367be4dffdece6242161ea0607e1"
+        },
+        {
+          "path": "include/vlc_http.h",
+          "sha256": "7dc52c3b8dc6e83c028380e0dd8abfcdf2152cd1f597a2fcbfdf88844969cf8b"
+        },
+        {
+          "path": "include/vlc_input.h",
+          "sha256": "c7d8206b0e10bf50ac7f1b95da5dc92ef05f523b05a1c9c1e4e248acb8787112"
+        },
+        {
+          "path": "include/vlc_list.h",
+          "sha256": "70b21dccabe421f02dd472fa0a294a2cdc4cf260d6e3f88a13a844559078d91a"
+        },
+        {
+          "path": "lib/Makefile.am",
+          "sha256": "5d46486d206a76f8c1f2e6a2e8ebd532b6a8464c230e4e7bdd226931eec65a5a"
+        },
+        {
+          "path": "lib/event.c",
+          "sha256": "165359f48521683d1ff40cedfc49f37dbafd08aeeb604a3f411eb55112b3f9c6"
+        },
+        {
+          "path": "lib/libvlc.sym",
+          "sha256": "cb022c5f269db030f0e9de87efb89e58c07d9bb672f0bd748a9338b817fccb73"
+        },
+        {
+          "path": "lib/libvlc_internal.h",
+          "sha256": "6cc46b246502d3e87ebeb72d5f3d9a56079e28e1d74ff312042c92a721fe618d"
+        },
+        {
+          "path": "lib/media.c",
+          "sha256": "8becd681cc4e0d4f6e3ebfe4ab8ebaa4031df49c72e8f65d1e0eb0f213287334"
+        },
+        {
+          "path": "lib/media_discoverer.c",
+          "sha256": "6564640e73c078c28fab7e562bb761190085d5f9dc04dbf32147bec9f36da377"
+        },
+        {
+          "path": "lib/media_internal.h",
+          "sha256": "22fe6bb21b485e424a44f8961d763a330b8fc673d2e47191c0804b43d949893a"
+        },
+        {
+          "path": "lib/media_list.c",
+          "sha256": "516b814c34ebc0d4bef2d8507dead16d8136efeefb730d9be67a811c0550115c"
+        },
+        {
+          "path": "lib/media_list_player.c",
+          "sha256": "54efbc96d78a994880d158a5631a98d8759b5cb135a44ecf068761c18662fc71"
+        },
+        {
+          "path": "lib/media_player.c",
+          "sha256": "4f284fc827d6c7a2eda3b715137c7662badfbd784807b4dfbbc3e2985d990947"
+        },
+        {
+          "path": "lib/media_player_internal.h",
+          "sha256": "f02f5b22da4181566eda7bdc16e86777e07a994145f20ef77ee13fa16d3a4968"
+        },
+        {
+          "path": "lib/picture.c",
+          "sha256": "b2d69fa553c02d9d45cbc04184696ed996ba46e641ea063ca2d2d8637fdfe7da"
+        },
+        {
+          "path": "lib/picture_internal.h",
+          "sha256": "66687fa00bd910ecc633ddff39611c04b2d1b1d74f56e8612653db1052505916"
+        },
+        {
+          "path": "lib/video.c",
+          "sha256": "2fa1300551f5e1023ca305f6183bd86da71b9a245b67e96d10e177532c827400"
+        },
+        {
+          "path": "modules/access/Makefile.am",
+          "sha256": "ca9ce14d93e990b2f6efceec52bf90b92c0263d885800765a0adf7532c3a1027"
+        },
+        {
+          "path": "modules/access/attachment.c",
+          "sha256": "5b03c2707afc150c80e2d52c4ae1b57b69acd117aaf65f953aed2c9e61575c73"
+        },
+        {
+          "path": "modules/access/bluray.c",
+          "sha256": "bcbf273151b0c7ab29aea3e742bf044ff7155709394d472ba062d80733745d03"
+        },
+        {
+          "path": "modules/access/cache.c",
+          "sha256": "c385d781b599b1e1786a74e2df4244425361cac870923063cc3bd9985aee7d16"
+        },
+        {
+          "path": "modules/access/cache.h",
+          "sha256": "2893d01e6927b8cf4a476765d3a8af10ac336c4d4e2f63ea43a7f33709cad0eb"
+        },
+        {
+          "path": "modules/access/dsm/access.c",
+          "sha256": "ca32f04be06ea107732356350146a83dc5188adf057736c0945033ab7af581ae"
+        },
+        {
+          "path": "modules/access/http.c",
+          "sha256": "3336699e80a74f214f85e8ab7b955920d8613b0503eeb92934b83edf4660b0ef"
+        },
+        {
+          "path": "modules/access/http/access.c",
+          "sha256": "082dfd55e0971ff4c1511530dc6411df340af4efd2ecf02ea628377eab5a424e"
+        },
+        {
+          "path": "modules/access/http/resource.c",
+          "sha256": "276072f0e0c07208b4296f8021c2127a224246badefa14458f8209f369e5c791"
+        },
+        {
+          "path": "modules/access/http/resource.h",
+          "sha256": "ba936c2bcfd3e775851d90812d299daa027270430987d3d3272e0bfaab6a2f95"
+        },
+        {
+          "path": "modules/access/smb2.c",
+          "sha256": "496ccd41949dec08b4ca241bf3bc9a74c33ca7a78eb885a01810cbc6505e4c77"
+        },
+        {
+          "path": "modules/access_output/file.c",
+          "sha256": "f88a16ea5310a28d5aa41b378e1172d29d33cc41ee51224d15422bf330969151"
+        },
+        {
+          "path": "modules/arm_neon/Makefile.am",
+          "sha256": "e0144f0fedeb3234995e431fbc0768374e7ff235f3e04457070d745bd47034d7"
+        },
+        {
+          "path": "modules/audio_filter/Makefile.am",
+          "sha256": "eaa1bfc61296d9b63b78cb9ae0326598dd81acc37726a9a015ebde9190b0bd19"
+        },
+        {
+          "path": "modules/audio_filter/libebur128.c",
+          "sha256": "fac0eb55022b09faf26fb3eeb2dbdeb1bc4bffc6f32d1a389e3631fe8a6decb7"
+        },
+        {
+          "path": "modules/codec/libass.c",
+          "sha256": "98a2d5c66605772f537259dd2e76936e59a88ff5543a5b529776946de45a7ae0"
+        },
+        {
+          "path": "modules/codec/subsusf.c",
+          "sha256": "f7b45a76454fd9db85fe325bd521795c41d76548d4c797c1386cdb418e76e6a5"
+        },
+        {
+          "path": "modules/common.am",
+          "sha256": "cd69b980bc64be2e5dd1a55266bf6d1dcca1a4f94f693f801122768168aa7bf0"
+        },
+        {
+          "path": "modules/demux/adaptive/http/HTTPConnection.cpp",
+          "sha256": "1d04543d965d7731e65364a3b150329e86567addd46523f22497ccbbe783763b"
+        },
+        {
+          "path": "modules/demux/avformat/demux.c",
+          "sha256": "0e04aae769ba570041b926c3e460cca2c06b926b2c264b3df759dd63a80b078c"
+        },
+        {
+          "path": "modules/demux/avi/avi.c",
+          "sha256": "7817036a2a6d0a947b4ff670505051360904edbe02ff2367bf4b442700d732f1"
+        },
+        {
+          "path": "modules/demux/flac.c",
+          "sha256": "779731ff784d99cc4c9413787d9840f4449387740dfc31ad0b2b170ce216b9f0"
+        },
+        {
+          "path": "modules/demux/mkv/demux.cpp",
+          "sha256": "3846a8f76a27d0a60a1f2d48927c7ef3f620ceedb3b4e6c0e05b1cc453ef7817"
+        },
+        {
+          "path": "modules/demux/mkv/demux.hpp",
+          "sha256": "59c4a2829c2ade49d11f9a8d4416cb096f8400e77e04b8b911e916520bd06603"
+        },
+        {
+          "path": "modules/demux/mkv/matroska_segment_parse.cpp",
+          "sha256": "88067b6f53e8b586d5afd0123a5bb581c43a315e61ad28fbc16aaf58f3c74237"
+        },
+        {
+          "path": "modules/demux/mkv/mkv.cpp",
+          "sha256": "1bcd0c0042afb3b8f6a03118f2dddbe2e78396ae715e681a3878dcc7ca6522b5"
+        },
+        {
+          "path": "modules/demux/mkv/mkv.hpp",
+          "sha256": "cd678c18bb7fda6134bc3d08492624a4eb3a783d35538286c5882f9950742ee1"
+        },
+        {
+          "path": "modules/demux/mp4/mp4.c",
+          "sha256": "2bfeda1e298100ac0deba722d1da725a5f850fcbaf6521dee6150924658e327f"
+        },
+        {
+          "path": "modules/demux/mpeg/ts.c",
+          "sha256": "22e79d8324336c57e4edfd3b5b4b8fc9e75c79b3fbb0f0372ceec026dbb4cbc1"
+        },
+        {
+          "path": "modules/demux/ogg.c",
+          "sha256": "1e5ee5a8b45333dc535380facc3e0aae5dd79161a348133c627697bc88930e98"
+        },
+        {
+          "path": "modules/services_discovery/upnp.cpp",
+          "sha256": "4e12e85365ace8b8b141479585f47e6134eebd28db014fde298c76811a6d2418"
+        },
+        {
+          "path": "modules/stream_out/chromecast/cast.cpp",
+          "sha256": "7af4a6f4c284faf4bf2da48394fc3a18e273cb7bed48b2efb87e599ba2703438"
+        },
+        {
+          "path": "modules/stream_out/chromecast/chromecast.h",
+          "sha256": "ba60be517dd1767f882e4951e1d61793a7956af5bf22441865096eea6fa0c74c"
+        },
+        {
+          "path": "modules/stream_out/chromecast/chromecast_communication.cpp",
+          "sha256": "b60e74ae6a518a41f45a9f7368ff21bba2c0af882817c982018a54700776341c"
+        },
+        {
+          "path": "modules/stream_out/chromecast/chromecast_ctrl.cpp",
+          "sha256": "cf3dfd758cf671cfb349e2eb5dbb10679d4a21390e0aeed7be042121785d6d26"
+        },
+        {
+          "path": "modules/stream_out/transcode/transcode.c",
+          "sha256": "3e2ae46fa863a8a6561b04c9a81fbbdb6a5bcb6b40ccb209de2b3b9e9d319401"
+        },
+        {
+          "path": "modules/stream_out/transcode/transcode.h",
+          "sha256": "63a95513f04629ae8bc5d8a38de81b4e9c9ba90dbcd21a887c022e97dd77a4d2"
+        },
+        {
+          "path": "modules/text_renderer/freetype/freetype.c",
+          "sha256": "f2dc2dce280588485bf5fb5d279531559e70aca371aded5e18b4e6e4c50e8e97"
+        },
+        {
+          "path": "src/Makefile.am",
+          "sha256": "ed80e517e2c02920a205e7a1c796516c840eb3bd16e164077d7265ce8d28d2ca"
+        },
+        {
+          "path": "src/audio_output/filters.c",
+          "sha256": "16f377467682fb9efb20430f80df2888ab439f9d2a77a52bc39b3a9fd2e4d4d9"
+        },
+        {
+          "path": "src/audio_output/output.c",
+          "sha256": "bbaaae17e358ffc23a154f7d04cadf162fdd4495d26e8be7c644eb7d0ff069ad"
+        },
+        {
+          "path": "src/config/configuration.h",
+          "sha256": "4713f6cd961c5a05b9a872855fa7d35303255c0eb06a24843e3ac5c1cf19dc84"
+        },
+        {
+          "path": "src/config/file.c",
+          "sha256": "6e13b053fac14aae1a4ea4d8fc6ec41326f2adc7289093292dc7e14ca6379b82"
+        },
+        {
+          "path": "src/input/attachment.c",
+          "sha256": "f1697ed378443a1729d4466e5bd69b63d64c3665b7f594f9cc7bceff9d501de0"
+        },
+        {
+          "path": "src/input/control.c",
+          "sha256": "eaa6e3e5523065512f5cc22e4c905fe0f449f91f4ba224ce8f49685e601c8779"
+        },
+        {
+          "path": "src/input/input.c",
+          "sha256": "77cb1fd757a505c6c6dc90d4f2a01cca6ab0c57fd551f17d3f02ee0851a9b0e1"
+        },
+        {
+          "path": "src/input/input_internal.h",
+          "sha256": "5ddeac7546d9daec17bae2718aece8b8aa4a29221131c1b4d8014cfddacfbfb6"
+        },
+        {
+          "path": "src/input/meta.c",
+          "sha256": "396bc13daa5506e42d47ab5b82eb934db2d0af10280f6a9f789ccf416cabe3e7"
+        },
+        {
+          "path": "src/libvlc.c",
+          "sha256": "6b6b0812f60284bfb916cdc828e8bf4e55555556a508955e96ba31ec8b37f76a"
+        },
+        {
+          "path": "src/libvlccore.sym",
+          "sha256": "95f0a4cf2532f95f45b7cc4619a42bb5168045444a462560e864682dbb99578f"
+        },
+        {
+          "path": "src/misc/httpcookies.c",
+          "sha256": "45c254892404e348f7956b6243772cf8963639ee19860df04b61d0ad6d22407b"
+        },
+        {
+          "path": "src/misc/keystore.c",
+          "sha256": "ed4217380b4f289cbaaa6e557d1a89166ff4eca32687a84913cee88a84b6bc23"
+        },
+        {
+          "path": "src/network/http_auth.c",
+          "sha256": "67bf863335d53dde00b648db95c5000f29e1bde982937d53e17535f5ac3bcf2a"
+        },
+        {
+          "path": "test/libvlc/media_player.c",
+          "sha256": "578dbd9c3702765264383717d3ed5dc88415ce9da992a780507f1a069bcddc07"
+        }
+      ]
+    }
+  ]
+}

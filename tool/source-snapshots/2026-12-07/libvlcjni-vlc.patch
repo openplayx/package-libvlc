@@ -1,0 +1,4291 @@
+diff --git a/compat/sendmsg.c b/compat/sendmsg.c
+index 36470623e37772999e3ac3b3df27c213c75ed3fd..760b529b84fb182817b0c128209a607d64c79791 100644
+--- a/compat/sendmsg.c
++++ b/compat/sendmsg.c
+@@ -169,6 +169,30 @@ ssize_t sendmsg(int fd, const struct msghdr *msg, int flags)
+     free(data);
+     return res;
+ }
++#elif defined(__ANDROID__) && defined(__aarch64__)
++
++#undef sendmsg
++
++#include <sys/types.h>
++#include <sys/socket.h>
++
++/**
++ * Since we bumped the NDK version from 14 to 18, some devices (at least up to
++ * Android 6) are returning errors on 4 bytes, even though ssize_t is actually
++ * 8 bytes. This causes `value < 0` checks to yield false, and consider the value
++ * as a non error.
++ * As the patch lies in either the NDK or the Android kernel, or the device libc
++ * we can only work around it. If errno is not 0 & we receive -1, on 32bits or
++ * 64bits, we assume an error was returned.
++ */
++ssize_t vlc_sendmsg(int fd, const struct msghdr *msg, int flags)
++{
++    errno = 0;
++    ssize_t ret = sendmsg(fd, msg, flags);
++    if ((ret < 0 || ret == 0xFFFFFFFF) && errno != 0)
++        return -1;
++    return ret;
++}
+ 
+ #else
+ #error sendmsg not implemented on your platform!
+diff --git a/configure.ac b/configure.ac
+index 50b8a68b761e6118ea50aba7e57ddb47e3edf140..b1bb2de10e65d5cb929840d025b815d092d4e7af 100644
+--- a/configure.ac
++++ b/configure.ac
+@@ -463,6 +463,9 @@ AS_IF([test "$SYS" = linux],[
+     ],[
+       HAVE_ANDROID="1"
+       AC_MSG_RESULT([yes])
++      AS_IF([test "${host_cpu}" = "aarch64"], [
++          AC_LIBOBJ([sendmsg])
++      ])
+     ],[
+       AC_MSG_RESULT([no])
+     ])
+diff --git a/contrib/src/asdcplib/port-to-nettle.patch b/contrib/src/asdcplib/port-to-nettle.patch
+index d52adfe46f102e0f442671263f6dcd6f8f91c220..b7407456f9cd89d8c36d44e67517cd27b0d8a2fd 100644
+--- a/contrib/src/asdcplib/port-to-nettle.patch
++++ b/contrib/src/asdcplib/port-to-nettle.patch
+@@ -919,7 +919,8 @@ new file mode 100644
+ index 0000000..0d9d1e4
+ --- /dev/null
+ +++ b/src/nettle_map.h
+-@@ -0,0 +1,14 @@
++@@ -0,0 +1,19 @@
+++#include <nettle/version.h>
+ +#include <nettle/aes.h>
+ +#include <nettle/sha1.h>
+ +#include <nettle/bignum.h>
+@@ -929,7 +930,11 @@ index 0000000..0d9d1e4
+ +typedef sha1_ctx SHA_CTX;
+ +#define SHA1_Init(x) sha1_init(x)
+ +#define SHA1_Update(a,b,c)  sha1_update(a,c,b)
+-+#define SHA1_Final(a,b) sha1_digest(b, sizeof(a), a)
+++#if NETTLE_VERSION_MAJOR >= 4
+++#define SHA1_Final(a,b) sha1_digest(b, a)
+++#else
+++#define SHA1_Final(a,b) sha1_digest(b, SHA1_DIGEST_SIZE, a)
+++#endif
+ +#define AES_encrypt(a,b,c)  aes128_encrypt(c, sizeof(a), b, a)
+ +#define AES_decrypt(a, b, c) aes128_decrypt(c, sizeof(a), b, a)
+ +#define AES_decrypt(a, b, c) aes128_decrypt(c, sizeof(a), b, a)
+diff --git a/contrib/src/ffmpeg/rules.mak b/contrib/src/ffmpeg/rules.mak
+index e4b5595b5943dcff075c7a6289862de3f9a11f0c..c00c6831b0c3f6a32650eb8219ce67cf38fcbb50 100644
+--- a/contrib/src/ffmpeg/rules.mak
++++ b/contrib/src/ffmpeg/rules.mak
+@@ -272,3 +272,7 @@ endif
+ 	+$(MAKEBUILD)
+ 	+$(MAKEBUILD) install-libs install-headers
+ 	touch $@
++
++# OpenPlayX: FFmpeg is supplied by package-ffmpeg.
++PKGS_FOUND += ffmpeg
++DEPS_ffmpeg :=
+diff --git a/contrib/src/fluidlite/rules.mak b/contrib/src/fluidlite/rules.mak
+index 31e4680987999aafc9304ad51eed80deb87309da..ede3289d3965c176d768112879abeb0062b2f67b 100644
+--- a/contrib/src/fluidlite/rules.mak
++++ b/contrib/src/fluidlite/rules.mak
+@@ -21,7 +21,7 @@ $(TARBALLS)/fluidlite-$(FLUID_HASH).tar.xz:
+ DEPS_fluidlite = vorbis $(DEPS_vorbis)
+ 
+ fluidlite: fluidlite-$(FLUID_HASH).tar.xz .sum-fluidlite
+-	$(UNPACK)
++	$(RM) -R $@ $(UNPACK_DIR) && tar --exclude='$(UNPACK_DIR)/example/FluidLite' -xJof $<
+ 	$(APPLY) $(SRC)/fluidlite/0001-pkg-config-add-FLUIDLITE_STATIC-define-when-using-th.patch
+ 	$(call pkg_static,"fluidlite.pc.in")
+ 	$(MOVE)
+diff --git a/contrib/src/libarchive/rules.mak b/contrib/src/libarchive/rules.mak
+index 587f52b367e56759da6e294478f5842bc151e7fc..f71cb1f0e0b269dcb6692fd7f5f9f05d9beb16e1 100644
+--- a/contrib/src/libarchive/rules.mak
++++ b/contrib/src/libarchive/rules.mak
+@@ -49,3 +49,8 @@ libarchive: libarchive-$(LIBARCHIVE_VERSION).tar.xz .sum-libarchive
+ 	+$(CMAKEBUILD)
+ 	$(CMAKEINSTALL)
+ 	touch $@
++
++# OpenPlayX: static zlib consumer on Windows.
++ifdef HAVE_WIN32
++LIBARCHIVE_CONF += -DZLIB_USE_STATIC_LIBS=ON
++endif
+diff --git a/contrib/src/live555/rules.mak b/contrib/src/live555/rules.mak
+index 580020ccae0a5e2b0843d0040c17b87a2fb3e62a..f8875e65bef91db375a7cefb2c3d94b2174b7d38 100644
+--- a/contrib/src/live555/rules.mak
++++ b/contrib/src/live555/rules.mak
+@@ -62,7 +62,7 @@ endif
+ live555: UNPACK_DIR=live
+ live555: $(LIVE555_FILE) .sum-live555
+ 	rm -rf $(UNPACK_DIR)
+-	$(UNPACK)
++	$(RM) -R $@ $(UNPACK_DIR) && tar --exclude='live/testProgs/whiteroom.mp3' -xzof $<
+ 
+ 	# Change permissions to patch and sed the source
+ 	chmod -R u+w $(UNPACK_DIR)
+diff --git a/contrib/src/main.mak b/contrib/src/main.mak
+index 01041febce2207f6597cc31774eaa1d3523f2921..aaab37e70996e3fc444115b55616d71fc2df41da 100644
+--- a/contrib/src/main.mak
++++ b/contrib/src/main.mak
+@@ -253,7 +253,7 @@ PKG_CONFIG ?= pkg-config
+ ifdef HAVE_CROSS_COMPILE
+ # This inhibits .pc file from within the cross-compilation toolchain sysroot.
+ # Hopefully, nobody ever needs that.
+-PKG_CONFIG_PATH := /usr/share/pkgconfig
++PKG_CONFIG_PATH := $(OPX_FFMPEG_PKGCONFIG)
+ PKG_CONFIG_LIBDIR := /usr/$(HOST)/lib/pkgconfig
+ export PKG_CONFIG_LIBDIR
+ endif
+@@ -275,7 +275,7 @@ endif
+ SVN ?= $(error subversion client (svn) not found!)
+ 
+ ifeq ($(shell curl --version >/dev/null 2>&1 || echo FAIL),)
+-download = curl -f -L --retry 3 --output "$@" -- "$(1)"
++download = curl -sS -f -L --retry 3 --output "$@" -- "$(1)"
+ else ifeq ($(shell wget --version >/dev/null 2>&1 || echo FAIL),)
+ download = (rm -f $@.tmp && \
+ 	wget --passive -c -p -O $@.tmp "$(1)" && \
+@@ -528,7 +528,7 @@ else
+ MESON = $(HOSTTOOLS) meson setup $(MESONFLAGS)
+ endif
+ MESONCLEAN = rm -rf $</build
+-MESONBUILD = meson compile -C $</build $(MESON_BUILD) $(MESONCOMPILEFLAGS) && meson install -C $</build
++MESONBUILD = meson compile -C $</build -j $(OPX_BUILD_JOBS) $(MESON_BUILD) $(MESONCOMPILEFLAGS) && meson install --no-rebuild -C $</build
+ 
+ ifeq ($(V),1)
+ CMAKE += -DCMAKE_VERBOSE_MAKEFILE:BOOL=ON
+diff --git a/contrib/src/mpg123/rules.mak b/contrib/src/mpg123/rules.mak
+index 978269164f4da14e3879a6b43b274e852b82edae..edeb64322c2c0b0afb431f430690f0ba13506acc 100644
+--- a/contrib/src/mpg123/rules.mak
++++ b/contrib/src/mpg123/rules.mak
+@@ -21,6 +21,7 @@ mpg123: mpg123-$(MPG123_VERSION).tar.bz2 .sum-mpg123
+ 	# fix llvm-mingw ARM/AArch64 build
+ 	$(APPLY) $(SRC)/mpg123/0001-ports-cmake-Fix-detecting-asm-align-directives-in-cm.patch
+ 	$(APPLY) $(SRC)/mpg123/0002-ports-cmake-Fix-building-ARM-assembly-for-Windows-fo.patch
++	$(APPLY) $(SRC)/mpg123/opx-arm64-fpu.patch
+ 	$(MOVE)
+ 
+ .mpg123: mpg123 toolchain.cmake
+diff --git a/contrib/src/regex/rules.mak b/contrib/src/regex/rules.mak
+index 158c7e6e6b4995e2c42198a4f499f0706a7c3ef5..0f92453b97e9eed1107c59bebe55ce8bd4530459 100644
+--- a/contrib/src/regex/rules.mak
++++ b/contrib/src/regex/rules.mak
+@@ -21,7 +21,7 @@ regex: regex-$(REGEX_VERSION).tar.gz .sum-regex
+ .regex: regex
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE)
+-	+$(MAKEBUILD) subirs=
++	+$(MAKEBUILD) subirs= CFLAGS="$(CFLAGS)"
+ 	cd $(BUILD_DIR) && $(AR) rcvu libregex.a regex.o && $(RANLIB) libregex.a
+ 	mkdir -p $(PREFIX)/include/ && cp $</regex.h $(PREFIX)/include
+ 	mkdir -p $(PREFIX)/lib/ && cp $(BUILD_DIR)/libregex.a $(PREFIX)/lib
+diff --git a/contrib/src/sidplay2/rules.mak b/contrib/src/sidplay2/rules.mak
+index 0d5d35fc5d58bd09f70471ea22153c0f95df40d9..9215dd61d29b7b57764cc1261a2de9d328591701 100644
+--- a/contrib/src/sidplay2/rules.mak
++++ b/contrib/src/sidplay2/rules.mak
+@@ -26,6 +26,7 @@ sidplay-libs: sidplay-libs-$(SID_VERSION).tar.gz .sum-sidplay2
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-string.patch
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-fix-overflow.patch
+ 	$(APPLY) $(SRC)/sidplay2/sidplay2-cxxtest.patch
++	$(APPLY) $(SRC)/sidplay2/opx-resid-alias-dependency.patch
+ 	$(MOVE)
+ 
+ .sidplay2: sidplay-libs
+@@ -41,7 +42,7 @@ sidplay-libs: sidplay-libs-$(SID_VERSION).tar.gz .sum-sidplay2
+ 	do \
+ 		(cd $</$$d && $(AUTORECONF) -fiv -I unix $(ACLOCAL_AMFLAGS)) || exit $$? ; \
+ 	done
+-	cd $< && $(HOSTVARS) ./configure $(HOSTCONF)
++	cd $< && $(HOSTVARS) CXXFLAGS="$(CXXFLAGS) -fsigned-char" ./configure $(HOSTCONF)
+ 	$(MAKE) -C $<
+ 	$(MAKE) -C $< install
+ 	cp -- $(PREFIX)/lib/sidplay/builders/* "$(PREFIX)/lib/"
+diff --git a/contrib/src/spatialaudio/rules.mak b/contrib/src/spatialaudio/rules.mak
+index f174ae8dc923df5b2af7f13cf55f99fd0bd690f5..0f087b16a10efc1ee0f08684cf0c8ef69e8621c6 100644
+--- a/contrib/src/spatialaudio/rules.mak
++++ b/contrib/src/spatialaudio/rules.mak
+@@ -30,3 +30,8 @@ SPATIALAUDIO_CONF := -DMYSOFA_ROOT_DIR=$(PREFIX) -DHAVE_MIT_HRTF=OFF \
+ 	+$(CMAKEBUILD)
+ 	$(CMAKEINSTALL)
+ 	touch $@
++
++# OpenPlayX: static mysofa consumer on Windows.
++ifdef HAVE_WIN32
++SPATIALAUDIO_CONF += -DCMAKE_CXX_FLAGS="$(CXXFLAGS) -DMYSOFA_STATIC"
++endif
+diff --git a/contrib/src/tiger/rules.mak b/contrib/src/tiger/rules.mak
+index d85ea881cec58d9dc9b376c9bdd557f6946f906b..246b16a729cf30c64de2aa970554b8dd215abd58 100644
+--- a/contrib/src/tiger/rules.mak
++++ b/contrib/src/tiger/rules.mak
+@@ -3,10 +3,12 @@
+ TIGER_VERSION := 0.3.4
+ TIGER_URL := http://libtiger.googlecode.com/files/libtiger-$(TIGER_VERSION).tar.gz
+ 
++ifndef HAVE_WIN32 # OpenPlayX: no MSYS2 pangocairo in Windows bundles
+ ifeq ($(call need_pkg,"pangocairo >= 0.16"),)
+ # only available if the system has pangocairo
+ PKGS += tiger
+ endif
++endif
+ ifeq ($(call need_pkg,"tiger >= 0.3.1"),)
+ PKGS_FOUND += tiger
+ endif
+diff --git a/contrib/src/vpx/rules.mak b/contrib/src/vpx/rules.mak
+index 58a1b4067de8eb1d930aa6d8e61b7a920568b23e..cdbaae743810340ebc960b5305b9c5e32dd0b29f 100644
+--- a/contrib/src/vpx/rules.mak
++++ b/contrib/src/vpx/rules.mak
+@@ -1,3 +1,4 @@
++OPX_CPUFEATURES_DIR := /Users/zyl/codes/mygithub/openplayx/package-libvlc/third_party/android-cpufeatures
+ # libvpx
+ 
+ VPX_VERSION := 1.16.0
+@@ -23,8 +24,8 @@ libvpx: libvpx-$(VPX_VERSION).tar.gz .sum-vpx
+ ifdef HAVE_ANDROID
+ 	$(APPLY) $(SRC)/vpx/0003-fix-x86-android-build-with-encoders.patch
+ 	$(APPLY) $(SRC)/vpx/0004-fix-android-build.patch
+-	cp "${ANDROID_NDK}"/sources/android/cpufeatures/cpu-features.c $(UNPACK_DIR)/vpx_ports
+-	cp "${ANDROID_NDK}"/sources/android/cpufeatures/cpu-features.h $(UNPACK_DIR)
++	cp "$(OPX_CPUFEATURES_DIR)"/cpu-features.c $(UNPACK_DIR)/vpx_ports
++	cp "$(OPX_CPUFEATURES_DIR)"/cpu-features.h $(UNPACK_DIR)
+ endif
+ ifdef HAVE_MACOSX
+ 	$(APPLY) $(SRC)/vpx/darwin-do-not-overwrite-ld.patch
+diff --git a/contrib/src/xcb-proto/rules.mak b/contrib/src/xcb-proto/rules.mak
+index 39bdfefa50c733adedd23e9cdc05cda0e51b6fec..fd2dbe85a03f41a608b85a782cbca93088d222ac 100644
+--- a/contrib/src/xcb-proto/rules.mak
++++ b/contrib/src/xcb-proto/rules.mak
+@@ -17,8 +17,10 @@ xcb-proto: xcb-proto-$(XCB_PROTO_VERSION).tar.bz2 .sum-xcb-proto
+ 	$(MOVE)
+ 
+ .xcb-proto: xcb-proto
++	$(RECONF)
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE)
+ 	+$(MAKEBUILD)
+ 	+$(MAKEBUILD) install
++	sed -i.bak 's/$${PYTHON_PREFIX}/$${prefix}/g' $(PREFIX)/lib/pkgconfig/xcb-proto.pc
+ 	touch $@
+diff --git a/contrib/src/xcb/rules.mak b/contrib/src/xcb/rules.mak
+index 531310d581674b1dc55241d95d90b0bb7b4af4e1..6d0172fdc65fe558650c5f0bdb8787ab7d47d609 100644
+--- a/contrib/src/xcb/rules.mak
++++ b/contrib/src/xcb/rules.mak
+@@ -53,6 +53,8 @@ XCBCONF := \
+ DEPS_xcb = xau $(DEPS_xau) xcb-proto $(DEPS_xcb-proto)
+ 
+ .xcb: libxcb
++	python3 -c 'from pathlib import Path; p=Path("$</src/c_client.py"); p.write_text(p.read_text().expandtabs(8))'
++	python3 -c "from pathlib import Path; p=Path("$</src/c_client.py"); p.write_text(p.read_text().expandtabs(8))"
+ 	$(MAKEBUILDDIR)
+ 	$(MAKECONFIGURE) $(XCBCONF)
+ 	+$(MAKEBUILD)
+diff --git a/include/vlc/libvlc_events.h b/include/vlc/libvlc_events.h
+index f8b0e9b5b2c95f8d68463484316c0bacf68ecb83..a15389e795cbf607beddb8e16a4298bb0dff3da7 100644
+--- a/include/vlc/libvlc_events.h
++++ b/include/vlc/libvlc_events.h
+@@ -32,6 +32,8 @@
+ 
+ # ifdef __cplusplus
+ extern "C" {
++# else
++#  include <stdbool.h>
+ # endif
+ 
+ typedef struct libvlc_renderer_item_t libvlc_renderer_item_t;
+@@ -55,6 +57,12 @@ enum libvlc_event_e {
+     libvlc_MediaFreed,
+     libvlc_MediaStateChanged,
+     libvlc_MediaSubItemTreeAdded,
++    /**
++     * One or more embedded thumbnails were found during the media preparsing
++     * The user can hold these picture(s) using libvlc_picture_retain if they
++     * wish to use them
++     */
++    libvlc_MediaAttachedThumbnailsFound,
+ 
+     libvlc_MediaPlayerMediaChanged=0x100,
+     libvlc_MediaPlayerNothingSpecial,
+@@ -86,6 +94,7 @@ enum libvlc_event_e {
+     libvlc_MediaPlayerAudioVolume,
+     libvlc_MediaPlayerAudioDevice,
+     libvlc_MediaPlayerChapterChanged,
++    libvlc_MediaPlayerRecordChanged,
+ 
+     libvlc_MediaListItemAdded=0x200,
+     libvlc_MediaListWillAddItem,
+@@ -167,6 +176,10 @@ typedef struct libvlc_event_t
+         {
+             libvlc_media_t * item;
+         } media_subitemtree_added;
++        struct
++        {
++            libvlc_picture_list_t* thumbnails;
++        } media_attached_thumbnails_found;
+ 
+         /* media instance */
+         struct
+@@ -275,6 +288,12 @@ typedef struct libvlc_event_t
+             const char *device;
+         } media_player_audio_device;
+ 
++        struct
++        {
++            const char *file_path;
++            bool recording;
++        } media_player_record_changed;
++
+         struct
+         {
+             libvlc_renderer_item_t *item;
+diff --git a/include/vlc/libvlc_media_player.h b/include/vlc/libvlc_media_player.h
+index 00ac5d9942fcb5af03bf3a31521bd59f2c9bb76d..f8e78f49ad36472204e7d6c2bca69e1dc912872c 100644
+--- a/include/vlc/libvlc_media_player.h
++++ b/include/vlc/libvlc_media_player.h
+@@ -26,6 +26,8 @@
+ #ifndef VLC_LIBVLC_MEDIA_PLAYER_H
+ #define VLC_LIBVLC_MEDIA_PLAYER_H 1
+ 
++#define LIBVLC_MEDIA_PLAYER_HAS_RECORDING
++
+ # ifdef __cplusplus
+ extern "C" {
+ # else
+@@ -801,8 +803,10 @@ LIBVLC_API libvlc_time_t libvlc_media_player_get_time( libvlc_media_player_t *p_
+  *
+  * \param p_mi the Media Player
+  * \param i_time the movie time (in ms).
++ * \param b_fast prefer fast seeking or precise seeking
+  */
+-LIBVLC_API void libvlc_media_player_set_time( libvlc_media_player_t *p_mi, libvlc_time_t i_time );
++LIBVLC_API void libvlc_media_player_set_time( libvlc_media_player_t *p_mi,
++                                              libvlc_time_t i_time, bool b_fast );
+ 
+ /**
+  * Get movie position as percentage between 0.0 and 1.0.
+@@ -819,8 +823,10 @@ LIBVLC_API float libvlc_media_player_get_position( libvlc_media_player_t *p_mi )
+  *
+  * \param p_mi the Media Player
+  * \param f_pos the position
++ * \param b_fast prefer fast seeking or precise seeking
+  */
+-LIBVLC_API void libvlc_media_player_set_position( libvlc_media_player_t *p_mi, float f_pos );
++LIBVLC_API void libvlc_media_player_set_position( libvlc_media_player_t *p_mi,
++                                                  float f_pos, bool b_fast );
+ 
+ /**
+  * Set movie chapter (if applicable).
+@@ -2081,6 +2087,17 @@ LIBVLC_API int libvlc_media_player_get_role(libvlc_media_player_t *p_mi);
+  */
+ LIBVLC_API int libvlc_media_player_set_role(libvlc_media_player_t *p_mi,
+                                             unsigned role);
++/**
++ * Start/stop recording
++ *
++ * \version LibVLC 4.0.0 and later.
++ *
++ * \param p_mi media player
++ * \param directory path of the recording directory or NULL to stop recording
++ * \return 0 on success, -1 on error
++ */
++LIBVLC_API int libvlc_media_player_record(libvlc_media_player_t *p_mi,
++                                          const char *directory);
+ 
+ /** @} audio */
+ 
+diff --git a/include/vlc/vlc.h b/include/vlc/vlc.h
+index 6d25cd507cc2077f8151382c72424362f7ab3d78..87f7795c89965bbc22e41bc4c8d81d84e8261d27 100644
+--- a/include/vlc/vlc.h
++++ b/include/vlc/vlc.h
+@@ -39,6 +39,7 @@ extern "C" {
+ 
+ #include <vlc/libvlc.h>
+ #include <vlc/libvlc_renderer_discoverer.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_media.h>
+ #include <vlc/libvlc_media_player.h>
+ #include <vlc/libvlc_media_list.h>
+diff --git a/include/vlc_demux.h b/include/vlc_demux.h
+index f359f547fa79d9818ed74420d906a6683be3d037..152ad66c0d40f76ffa8c7b9bc310a72b5bd17abc 100644
+--- a/include/vlc_demux.h
++++ b/include/vlc_demux.h
+@@ -270,8 +270,12 @@ enum demux_query_e
+     /* Meta data */
+     DEMUX_HAS_UNSUPPORTED_META, /* arg1= bool *   res can fail    */
+ 
+-    /* Attachments */
+-    DEMUX_GET_ATTACHMENTS,      /* arg1=input_attachment_t***, int* res=can fail */
++    /*
++     * Fetches attachment from the demux.
++     * The returned attachments are owned by the demuxer and must not be modified
++     * arg1=input_attachment_t***, int* res=can fail
++     */
++    DEMUX_GET_ATTACHMENTS,
+ 
+     /* RECORD you are ensured that it is never called twice with the same state
+      * you should accept it only if the stream can be recorded without
+diff --git a/include/vlc_events.h b/include/vlc_events.h
+index 4cca73e784d68444833a6c80c33adcd24845155a..8f4802aaec3c07717ca7559fbcf10718839962c5 100644
+--- a/include/vlc_events.h
++++ b/include/vlc_events.h
+@@ -105,6 +105,7 @@ typedef enum vlc_event_type_t {
+     vlc_InputItemInfoChanged,
+     vlc_InputItemErrorWhenReadingChanged,
+     vlc_InputItemPreparseEnded,
++    vlc_InputItemAttachmentsFound,
+ } vlc_event_type_t;
+ 
+ typedef struct vlc_event_listeners_group_t
+@@ -117,7 +118,7 @@ typedef struct vlc_event_manager_t
+ {
+     void * p_obj;
+     vlc_mutex_t lock;
+-    vlc_event_listeners_group_t events[vlc_InputItemPreparseEnded + 1];
++    vlc_event_listeners_group_t events[vlc_InputItemAttachmentsFound + 1];
+ } vlc_event_manager_t;
+ 
+ /* Event definition */
+@@ -164,6 +165,11 @@ typedef struct vlc_event_t
+         {
+             int new_status;
+         } input_item_preparse_ended;
++        struct input_item_attachments_found
++        {
++            input_attachment_t** attachments;
++            size_t count;
++        } input_item_attachments_found;
+     } u;
+ } vlc_event_t;
+ 
+diff --git a/include/vlc_input.h b/include/vlc_input.h
+index 0687836b1c287ef7b8c05ff7650bc2a3e1bf3fb8..5f143d7e9a1d4a374138a0177b6593c4c65a520c 100644
+--- a/include/vlc_input.h
++++ b/include/vlc_input.h
+@@ -164,50 +164,15 @@ struct input_attachment_t
+     void *p_data;
+ };
+ 
+-static inline void vlc_input_attachment_Delete( input_attachment_t *a )
+-{
+-    if( !a )
+-        return;
+-
+-    free( a->p_data );
+-    free( a->psz_description );
+-    free( a->psz_mime );
+-    free( a->psz_name );
+-    free( a );
+-}
+-
+-static inline input_attachment_t *vlc_input_attachment_New( const char *psz_name,
+-                                                            const char *psz_mime,
+-                                                            const char *psz_description,
+-                                                            const void *p_data,
+-                                                            size_t i_data )
+-{
+-    input_attachment_t *a = (input_attachment_t *)malloc( sizeof (*a) );
+-    if( unlikely(a == NULL) )
+-        return NULL;
++VLC_API void vlc_input_attachment_Release( input_attachment_t *a );
+ 
+-    a->psz_name = strdup( psz_name ? psz_name : "" );
+-    a->psz_mime = strdup( psz_mime ? psz_mime : "" );
+-    a->psz_description = strdup( psz_description ? psz_description : "" );
+-    a->i_data = i_data;
+-    a->p_data = malloc( i_data );
+-    if( i_data > 0 && likely(a->p_data != NULL) )
+-        memcpy( a->p_data, p_data, i_data );
++VLC_API input_attachment_t *vlc_input_attachment_New( const char *psz_name,
++                                                      const char *psz_mime,
++                                                      const char *psz_description,
++                                                      const void *p_data,
++                                                      size_t i_data );
+ 
+-    if( unlikely(a->psz_name == NULL || a->psz_mime == NULL
+-              || a->psz_description == NULL || (i_data > 0 && a->p_data == NULL)) )
+-    {
+-        vlc_input_attachment_Delete( a );
+-        a = NULL;
+-    }
+-    return a;
+-}
+-
+-static inline input_attachment_t *vlc_input_attachment_Duplicate( const input_attachment_t *a )
+-{
+-    return vlc_input_attachment_New( a->psz_name, a->psz_mime, a->psz_description,
+-                                     a->p_data, a->i_data );
+-}
++VLC_API input_attachment_t *vlc_input_attachment_Hold( input_attachment_t *a );
+ 
+ /*****************************************************************************
+  * input defines/constants.
+diff --git a/include/vlc_network.h b/include/vlc_network.h
+index e04124e81507dccffb9677207f6f0d61d6414f47..758d92f756c8775535b043b136e59f033ae7ec28 100644
+--- a/include/vlc_network.h
++++ b/include/vlc_network.h
+@@ -305,6 +305,12 @@ static inline void net_SetPort (struct sockaddr *addr, uint16_t port)
+ 
+ VLC_API char *vlc_getProxyUrl(const char *);
+ 
++#if defined(__ANDROID__) && defined(__aarch64__)
++struct msghdr;
++ssize_t vlc_sendmsg(int fd, const struct msghdr *msg, int flags);
++#define sendmsg(a, b, c) vlc_sendmsg(a,b,c)
++#endif
++
+ # ifdef __cplusplus
+ }
+ # endif
+diff --git a/lib/Makefile.am b/lib/Makefile.am
+index e342c977c3046c9b80a3541067c535d34bc0b18c..6c82fbda9497a4cbdf4e217e668965b5eee2c588 100644
+--- a/lib/Makefile.am
++++ b/lib/Makefile.am
+@@ -20,6 +20,7 @@ pkginclude_HEADERS = \
+ 	../include/vlc/libvlc_media_player.h \
+ 	../include/vlc/libvlc_vlm.h \
+ 	../include/vlc/libvlc_renderer_discoverer.h \
++	../include/vlc/libvlc_picture.h \
+ 	../include/vlc/vlc.h
+ 
+ nodist_pkginclude_HEADERS = ../include/vlc/libvlc_version.h
+@@ -35,6 +36,7 @@ libvlc_la_SOURCES = \
+ 	media_internal.h \
+ 	media_list_internal.h \
+ 	media_player_internal.h \
++	picture_internal.h \
+ 	renderer_discoverer_internal.h \
+ 	core.c \
+ 	dialog.c \
+@@ -52,7 +54,8 @@ libvlc_la_SOURCES = \
+ 	media_list_path.h \
+ 	media_list_player.c \
+ 	media_library.c \
+-	media_discoverer.c
++	media_discoverer.c \
++	picture.c
+ EXTRA_DIST = libvlc.pc.in libvlc.sym ../include/vlc/libvlc_version.h.in
+ 
+ libvlc_la_LIBADD = \
+diff --git a/lib/libvlc.sym b/lib/libvlc.sym
+index 482d95f6f12a5f4bc3a95948fb3c593125909b07..02276b64276aff57203ea19c16b8f0c14e53ea9e 100644
+--- a/lib/libvlc.sym
++++ b/lib/libvlc.sym
+@@ -314,3 +314,15 @@ libvlc_wait
+ libvlc_audio_filter_list_get
+ libvlc_video_filter_list_get
+ libvlc_module_description_list_release
++libvlc_picture_retain
++libvlc_picture_release
++libvlc_picture_save
++libvlc_picture_get_buffer
++libvlc_picture_type
++libvlc_picture_get_stride
++libvlc_picture_get_width
++libvlc_picture_get_height
++libvlc_picture_get_time
++libvlc_picture_list_at
++libvlc_picture_list_count
++libvlc_picture_list_destroy
+diff --git a/lib/libvlc_internal.h b/lib/libvlc_internal.h
+index a6ba458d54dba19f6798d99ffc5d5b62ae3bf053..b36321b75e72c4d5d0cd490475f88041d3e5ea67 100644
+--- a/lib/libvlc_internal.h
++++ b/lib/libvlc_internal.h
+@@ -31,6 +31,7 @@
+ 
+ #include <vlc/libvlc.h>
+ #include <vlc/libvlc_dialog.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_media.h>
+ #include <vlc/libvlc_events.h>
+ 
+diff --git a/lib/media.c b/lib/media.c
+index b909f324362d543926b24f76294afa10b4b9781a..07231c5126b72c1043cb6fa36a476f9ae752a2b9 100644
+--- a/lib/media.c
++++ b/lib/media.c
+@@ -31,6 +31,7 @@
+ #include <vlc/libvlc.h>
+ #include <vlc/libvlc_media.h>
+ #include <vlc/libvlc_media_list.h> // For the subitems, here for convenience
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_events.h>
+ 
+ #include <vlc_common.h>
+@@ -44,6 +45,7 @@
+ #include "libvlc_internal.h"
+ #include "media_internal.h"
+ #include "media_list_internal.h"
++#include "picture_internal.h"
+ 
+ static const vlc_meta_type_t libvlc_to_vlc_meta[] =
+ {
+@@ -247,6 +249,33 @@ static void input_item_duration_changed( const vlc_event_t *p_event,
+     libvlc_event_send( &p_md->event_manager, &event );
+ }
+ 
++static void input_item_attachments_found( const vlc_event_t *p_event,
++                                                 void * user_data )
++{
++    libvlc_media_t * p_md = user_data;
++    libvlc_event_t event;
++
++    libvlc_picture_list_t* list = libvlc_picture_list_from_attachments(
++                p_event->u.input_item_attachments_found.attachments,
++                p_event->u.input_item_attachments_found.count );
++    if( !list )
++        return;
++    if( !libvlc_picture_list_count(list) )
++    {
++        libvlc_picture_list_destroy( list );
++        return;
++    }
++
++    /* Construct the event */
++    event.type = libvlc_MediaAttachedThumbnailsFound;
++    event.u.media_attached_thumbnails_found.thumbnails = list;
++
++    /* Send the event */
++    libvlc_event_send( &p_md->event_manager, &event );
++
++    libvlc_picture_list_destroy( list );
++}
++
+ static void send_parsed_changed( libvlc_media_t *p_md,
+                                  libvlc_media_parsed_status_t new_status )
+ {
+@@ -339,6 +368,10 @@ static void install_input_item_observer( libvlc_media_t *p_md )
+                       vlc_InputItemPreparseEnded,
+                       input_item_preparse_ended,
+                       p_md );
++    vlc_event_attach( &p_md->p_input_item->event_manager,
++                      vlc_InputItemAttachmentsFound,
++                      input_item_attachments_found,
++                      p_md );
+ }
+ 
+ /**************************************************************************
+@@ -362,6 +395,10 @@ static void uninstall_input_item_observer( libvlc_media_t *p_md )
+                       vlc_InputItemPreparseEnded,
+                       input_item_preparse_ended,
+                       p_md );
++    vlc_event_detach( &p_md->p_input_item->event_manager,
++                      vlc_InputItemAttachmentsFound,
++                      input_item_attachments_found,
++                      p_md );
+ }
+ 
+ /**************************************************************************
+diff --git a/lib/media_discoverer.c b/lib/media_discoverer.c
+index 367d7ea8e8b3584a6e41265c0d63043170c8e341..687709ce1c41c9bfada978388e58407ac7277be3 100644
+--- a/lib/media_discoverer.c
++++ b/lib/media_discoverer.c
+@@ -31,6 +31,7 @@
+ #include <vlc/libvlc_media.h>
+ #include <vlc/libvlc_media_list.h>
+ #include <vlc/libvlc_media_discoverer.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_events.h>
+ 
+ #include <vlc_services_discovery.h>
+diff --git a/lib/media_list.c b/lib/media_list.c
+index 7c93e41d5f67094e240c28d49633d455764f9970..ef763fb1f05a6990c0474b60ae0d99ace5975944 100644
+--- a/lib/media_list.c
++++ b/lib/media_list.c
+@@ -30,6 +30,7 @@
+ #include <vlc/libvlc.h>
+ #include <vlc/libvlc_media.h>
+ #include <vlc/libvlc_media_list.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_events.h>
+ 
+ #include <vlc_common.h>
+diff --git a/lib/media_list_player.c b/lib/media_list_player.c
+index f4c64f85ded580dcc09ef1888b86721341bd6584..4762a4463f8392d645bef7d8b79de4a343d2d815 100644
+--- a/lib/media_list_player.c
++++ b/lib/media_list_player.c
+@@ -33,6 +33,7 @@
+ #include <vlc/libvlc_media_list.h>
+ #include <vlc/libvlc_media_player.h>
+ #include <vlc/libvlc_media_list_player.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_events.h>
+ #include <assert.h>
+ 
+diff --git a/lib/media_player.c b/lib/media_player.c
+index fda1091cc8d092e1004b35976bc3c0db4aa4fd8e..0fd04c5c24ff26e10ee304980cba27236fdd5dbe 100644
+--- a/lib/media_player.c
++++ b/lib/media_player.c
+@@ -29,6 +29,7 @@
+ #include <vlc/libvlc.h>
+ #include <vlc/libvlc_renderer_discoverer.h>
+ #include <vlc/libvlc_media.h>
++#include <vlc/libvlc_picture.h>
+ #include <vlc/libvlc_events.h>
+ 
+ #include <vlc_demux.h>
+@@ -446,6 +447,22 @@ input_event_changed( vlc_object_t * p_this, char const * psz_cmd,
+             }
+         }
+     }
++    else if ( newval.i_int == INPUT_EVENT_RECORD )
++    {
++        bool recording = var_GetBool( p_input, "record" );
++        char *file_path = NULL;
++
++        if ( !recording )
++            file_path = var_GetString( p_mi->obj.libvlc, "record-file" );
++
++        event.type = libvlc_MediaPlayerRecordChanged;
++        event.u.media_player_record_changed.file_path = file_path;
++        event.u.media_player_record_changed.recording = recording;
++
++        libvlc_event_send( &p_mi->event_manager, &event );
++
++        free( file_path );
++    }
+ 
+     return VLC_SUCCESS;
+ }
+@@ -621,6 +638,7 @@ libvlc_media_player_new( libvlc_instance_t *instance )
+     var_Create (mp, "rate", VLC_VAR_FLOAT|VLC_VAR_DOINHERIT);
+     var_Create (mp, "sout", VLC_VAR_STRING);
+     var_Create (mp, "demux-filter", VLC_VAR_STRING);
++    var_Create (mp, "input-record-path", VLC_VAR_STRING);
+ 
+     /* Video */
+     var_Create (mp, "vout", VLC_VAR_STRING|VLC_VAR_DOINHERIT);
+@@ -1365,7 +1383,7 @@ libvlc_time_t libvlc_media_player_get_time( libvlc_media_player_t *p_mi )
+ }
+ 
+ void libvlc_media_player_set_time( libvlc_media_player_t *p_mi,
+-                                   libvlc_time_t i_time )
++                                   libvlc_time_t i_time, bool b_fast )
+ {
+     input_thread_t *p_input_thread;
+ 
+@@ -1373,12 +1391,13 @@ void libvlc_media_player_set_time( libvlc_media_player_t *p_mi,
+     if( !p_input_thread )
+         return;
+ 
++    var_SetBool( p_input_thread, "input-fast-seek", b_fast );
+     var_SetInteger( p_input_thread, "time", to_mtime(i_time) );
+     vlc_object_release( p_input_thread );
+ }
+ 
+ void libvlc_media_player_set_position( libvlc_media_player_t *p_mi,
+-                                       float position )
++                                       float position, bool b_fast )
+ {
+     input_thread_t *p_input_thread;
+ 
+@@ -1386,6 +1405,7 @@ void libvlc_media_player_set_position( libvlc_media_player_t *p_mi,
+     if( !p_input_thread )
+         return;
+ 
++    var_SetBool( p_input_thread, "input-fast-seek", b_fast );
+     var_SetFloat( p_input_thread, "position", position );
+     vlc_object_release( p_input_thread );
+ }
+@@ -2074,3 +2094,21 @@ int libvlc_media_player_get_role(libvlc_media_player_t *mp)
+     free(str);
+     return ret;
+ }
++
++int libvlc_media_player_record( libvlc_media_player_t *p_mi,
++                                const char *directory )
++{
++    vlc_value_t val = { .psz_string = (char *)directory };
++    const bool enable = directory != NULL;
++    input_thread_t *p_input_thread = libvlc_get_input_thread ( p_mi );
++    if( !p_input_thread )
++        return VLC_EGENERIC;
++
++    if( enable )
++        var_Set( p_mi, "input-record-path", val );
++
++    var_SetBool( p_input_thread, "record", enable);
++
++    vlc_object_release( p_input_thread );
++    return VLC_SUCCESS;
++}
+diff --git a/modules/access/Makefile.am b/modules/access/Makefile.am
+index fca3b684d22ae3fa1ed740a3de5d48af38cbe668..1cacbbb885f31a6522a0105e96fc4f555905f5cd 100644
+--- a/modules/access/Makefile.am
++++ b/modules/access/Makefile.am
+@@ -347,14 +347,14 @@ EXTRA_LTLIBRARIES += libsmb_plugin.la
+ 
+ libdsm_plugin_la_SOURCES = access/dsm/access.c access/dsm/sd.c access/smb_common.h
+ libdsm_plugin_la_CFLAGS = $(AM_CFLAGS) $(DSM_CFLAGS)
+-libdsm_plugin_la_LIBADD = $(DSM_LIBS)
++libdsm_plugin_la_LIBADD = $(DSM_LIBS) libvlc_access_cache.la
+ libdsm_plugin_la_LDFLAGS = $(AM_LDFLAGS) -rpath '$(accessdir)'
+ access_LTLIBRARIES += $(LTLIBdsm)
+ EXTRA_LTLIBRARIES += libdsm_plugin.la
+ 
+ libsmb2_plugin_la_SOURCES = access/smb2.c
+ libsmb2_plugin_la_CFLAGS = $(AM_CFLAGS) $(SMB2_CFLAGS)
+-libsmb2_plugin_la_LIBADD = $(SMB2_LIBS) $(SOCKET_LIBS)
++libsmb2_plugin_la_LIBADD = $(SMB2_LIBS) $(SOCKET_LIBS) libvlc_access_cache.la
+ libsmb2_plugin_la_LDFLAGS = $(AM_LDFLAGS) -rpath '$(accessdir)'
+ if HAVE_DSM
+ libsmb2_plugin_la_CFLAGS += $(DSM_CFLAGS) -DHAVE_DSM
+@@ -442,3 +442,11 @@ librist_plugin_la_LIBADD = $(LIBRIST_LIBS) $(SOCKET_LIBS) $(LIBPTHREAD)
+ librist_plugin_la_LDFLAGS = $(AM_LDFLAGS) -rpath '$(accessdir)'
+ access_LTLIBRARIES += $(LTLIBrist)
+ EXTRA_LTLIBRARIES += librist_plugin.la
++
++### TOOLS ###
++
++libvlc_access_cache_la_SOURCES = access/cache.c access/cache.h
++libvlc_access_cache_la_LIBADD = $(LTLIBVLCCORE)
++libvlc_access_cache_la_LDFLAGS = -static
++libvlc_access_cache_la_CPPFLAGS = -Dneedsomethinghere
++noinst_LTLIBRARIES += libvlc_access_cache.la
+diff --git a/modules/access/attachment.c b/modules/access/attachment.c
+index 9623f823693dca6d5ef894b5b1a0a6ec42173843..b4eddfaeba20fabfffbdca5aa125a5e23d5bfe9a 100644
+--- a/modules/access/attachment.c
++++ b/modules/access/attachment.c
+@@ -104,7 +104,7 @@ static void Close(vlc_object_t *object)
+     stream_t     *access = (stream_t *)object;
+     access_sys_t *sys = access->p_sys;
+ 
+-    vlc_input_attachment_Delete(sys->attachment);
++    vlc_input_attachment_Release(sys->attachment);
+ }
+ 
+ /* */
+diff --git a/modules/access/bluray.c b/modules/access/bluray.c
+index 3dec0b026fb10c23efc06d459cee7fdd4b781af0..5c81469b6cfd75728eb9d3cd61feec2daae9df73 100644
+--- a/modules/access/bluray.c
++++ b/modules/access/bluray.c
+@@ -1042,7 +1042,7 @@ static void blurayClose(vlc_object_t *object)
+     TAB_CLEAN(p_sys->i_title, p_sys->pp_title);
+ 
+     for (int i = 0; i < p_sys->i_attachments; i++)
+-      vlc_input_attachment_Delete(p_sys->attachments[i]);
++      vlc_input_attachment_Release(p_sys->attachments[i]);
+     TAB_CLEAN(p_sys->i_attachments, p_sys->attachments);
+ 
+     ARRAY_RESET(p_sys->events_delayed);
+@@ -2461,9 +2461,7 @@ static int blurayControl(demux_t *p_demux, int query, va_list args)
+             return VLC_EGENERIC;
+         for (int i = 0; i < p_sys->i_attachments; i++)
+         {
+-            input_attachment_t *p_dup = vlc_input_attachment_Duplicate(p_sys->attachments[i]);
+-            if(p_dup)
+-                (*ppp_attach)[(*pi_int)++] = p_dup;
++            (*ppp_attach)[(*pi_int)++] = vlc_input_attachment_Hold(p_sys->attachments[i]);
+         }
+         return VLC_SUCCESS;
+     }
+diff --git a/modules/access/dsm/access.c b/modules/access/dsm/access.c
+index fcf5625ca7cd804e8c0c19f094416c92a6e9b9e5..9d18aa82e74cc103ee7ca6d021e799435bb4c08e 100644
+--- a/modules/access/dsm/access.c
++++ b/modules/access/dsm/access.c
+@@ -49,6 +49,7 @@
+ 
+ #include <bdsm/bdsm.h>
+ #include "../smb_common.h"
++#include "../cache.h"
+ 
+ /*****************************************************************************
+  * Module descriptor
+@@ -108,6 +109,15 @@ vlc_module_end ()
+ /*****************************************************************************
+  * Local prototypes
+  *****************************************************************************/
++
++struct dsm_cache_context
++{
++    smb_session *session;
++    smb_tid tid;
++};
++
++VLC_ACCESS_CACHE_REGISTER(dsm_cache);
++
+ static ssize_t Read( stream_t *, void *, size_t );
+ static int Seek( stream_t *, uint64_t );
+ static int Control( stream_t *, int, va_list );
+@@ -133,6 +143,8 @@ struct access_sys_t
+ 
+     smb_fd              i_fd;               /**< SMB fd for the file we're reading */
+     smb_tid             i_tid;              /**< SMB Tree ID we're connected to */
++
++    struct vlc_access_cache_entry *cache_entry;
+ };
+ 
+ #if BDSM_VERSION_CURRENT >= 5
+@@ -303,6 +315,7 @@ static int OpenNotForced( vlc_object_t *p_this )
+ /*****************************************************************************
+  * Close: free unused data structures
+  *****************************************************************************/
++
+ static void Close( vlc_object_t *p_this )
+ {
+     stream_t     *p_access = (stream_t*)p_this;
+@@ -310,11 +323,14 @@ static void Close( vlc_object_t *p_this )
+ 
+     if( p_sys->i_fd )
+         smb_fclose( p_sys->p_session, p_sys->i_fd );
+-    if( p_sys->p_session )
+-        smb_session_destroy( p_sys->p_session );
+     vlc_UrlClean( &p_sys->url );
+     free( p_sys->psz_fullpath );
+ 
++    if( p_sys->cache_entry )
++        vlc_access_cache_AddEntry( &dsm_cache, p_sys->cache_entry );
++    else if( p_sys->p_session != NULL )
++        smb_session_destroy( p_sys->p_session );
++
+     free( p_sys );
+ }
+ 
+@@ -436,6 +452,14 @@ error:
+         == NT_STATUS_ACCESS_DENIED ? EACCES : ENOENT;
+ }
+ 
++static void
++dsm_FreeContext(void *context_)
++{
++    struct dsm_cache_context *context = context_;
++    smb_session_destroy( context->session );
++    free( context );
++}
++
+ /* Performs login with existing credentials and ask the user for new ones on
+    failure */
+ static int login( stream_t *p_access )
+@@ -453,6 +477,8 @@ static int login( stream_t *p_access )
+ 
+     vlc_credential_get( &credential, p_access, "smb-user", "smb-pwd",
+                         NULL, NULL );
++    if (vlc_killed())
++        goto error;
+ 
+     if( !credential.psz_username )
+     {
+@@ -467,6 +493,33 @@ static int login( stream_t *p_access )
+     }
+     psz_domain = credential.psz_realm ? credential.psz_realm : p_sys->netbios_name;
+ 
++    struct vlc_access_cache_entry *cache_entry =
++        vlc_access_cache_GetSmbEntry( &dsm_cache, p_sys->netbios_name, p_sys->psz_share,
++                                      credential.psz_username);
++
++    if( cache_entry != NULL )
++    {
++        struct dsm_cache_context *context = cache_entry->context;
++
++        smb_session_interrupt_register( p_sys );
++        int ret = smb_fopen( context->session, context->tid,
++                             p_sys->psz_path, SMB_MOD_RO, &p_sys->i_fd );
++        smb_session_interrupt_unregister();
++
++        if( ret == DSM_SUCCESS )
++        {
++            p_sys->cache_entry = cache_entry;
++
++            smb_session_destroy( p_sys->p_session );
++
++            p_sys->p_session = context->session;
++            p_sys->i_tid = context->tid;
++            i_ret = VLC_SUCCESS;
++            msg_Dbg( p_access, "re-using old dsm session" );
++            goto error;
++        }
++    }
++
+     smb_session_interrupt_register( p_sys );
+ 
+     /* Now that we have the required data, let's establish a session */
+@@ -535,6 +588,28 @@ static int login( stream_t *p_access )
+     if( !b_guest )
+         vlc_credential_store( &credential, p_access );
+ 
++    if( p_sys->psz_share )
++    {
++        struct dsm_cache_context *context = malloc(sizeof(*context));
++        if( context )
++        {
++            context->session = p_sys->p_session;
++            context->tid = p_sys->i_tid;
++            p_sys->cache_entry =
++                vlc_access_cache_entry_NewSmb( context, p_sys->netbios_name,
++                                               p_sys->psz_share,
++                                               credential.psz_username,
++                                               dsm_FreeContext);
++        }
++        else
++            p_sys->cache_entry = NULL;
++
++        if( p_sys->cache_entry == NULL )
++        {
++            smb_session_destroy( p_sys->p_session );
++            goto error;
++        }
++    }
+     i_ret = VLC_SUCCESS;
+ error:
+     vlc_credential_clean( &credential );
+diff --git a/modules/access/ftp.c b/modules/access/ftp.c
+index a6eefc6e85b73f94036ac0047959041b674ab299..d53a4144eded86fbc393326a6ca17cef4c9b2433 100644
+--- a/modules/access/ftp.c
++++ b/modules/access/ftp.c
+@@ -470,6 +470,9 @@ static int Login( vlc_object_t *p_access, access_sys_t *p_sys, const char *path
+     /* First: try credentials from url / option */
+     vlc_credential_get( &credential, p_access, "ftp-user", "ftp-pwd",
+                         NULL, NULL );
++    if (vlc_killed())
++        goto error;
++
+     do
+     {
+         const char *psz_username = credential.psz_username;
+diff --git a/modules/access/http.c b/modules/access/http.c
+index 99d386c98eaf42a18f89db46214cef33c40e5335..59b8487515ede136c86b9cc31188bb313c572d66 100644
+--- a/modules/access/http.c
++++ b/modules/access/http.c
+@@ -269,6 +269,8 @@ static int Open( vlc_object_t *p_this )
+         p_sys->url.psz_username = (char *) credential.psz_username;
+         p_sys->url.psz_password = (char *) credential.psz_password;
+     }
++    else if (vlc_killed())
++        goto error;
+ 
+ connect:
+     /* Connect */
+diff --git a/modules/access/live555.cpp b/modules/access/live555.cpp
+index a4951877631920f49c27cf205d6635d1b8519c36..8d34c106ad35e21d5033ac07c0c2dd5e48db37b3 100644
+--- a/modules/access/live555.cpp
++++ b/modules/access/live555.cpp
+@@ -625,6 +625,11 @@ static int Connect( demux_t *p_demux )
+         psz_user = credential.psz_username;
+         psz_pwd = credential.psz_password;
+     }
++    else if (vlc_killed())
++    {
++        i_ret = VLC_EGENERIC;
++        goto bailout;
++    }
+ 
+ createnew:
+     /* FIXME: This is naive and incorrect; it does not prevent the thread
+diff --git a/modules/access/sftp.c b/modules/access/sftp.c
+index 5af454239a4304e7f51f15222070cc63eac670e1..4cc3737fced031285113c9bcb5f7058e9957aabc 100644
+--- a/modules/access/sftp.c
++++ b/modules/access/sftp.c
+@@ -39,6 +39,7 @@
+ #include <vlc_network.h>
+ #include <vlc_url.h>
+ #include <vlc_keystore.h>
++#include <vlc_interrupt.h>
+ 
+ #include <libssh2.h>
+ #include <libssh2_sftp.h>
+@@ -400,6 +401,9 @@ static int Open( vlc_object_t* p_this )
+ 
+     vlc_credential_get( &credential, p_access, "sftp-user", "sftp-pwd",
+                         NULL, NULL );
++    if (vlc_killed())
++        goto error;
++
+     char* psz_userauthlist = NULL;
+     bool b_publickey_tried = false;
+     do
+diff --git a/modules/access/smb.c b/modules/access/smb.c
+index 6add2a3e62781db8fcf85c2cad1a37425b573cd7..5086d0f73334a78be1812d072c023f97ceef2de3 100644
+--- a/modules/access/smb.c
++++ b/modules/access/smb.c
+@@ -52,6 +52,7 @@
+ #include <vlc_input_item.h>
+ #include <vlc_url.h>
+ #include <vlc_keystore.h>
++#include <vlc_interrupt.h>
+ #include <vlc_charset.h>
+ 
+ #include "smb_common.h"
+@@ -195,6 +196,15 @@ static int Open( vlc_object_t *p_this )
+     credential.psz_realm = psz_var_domain;
+     vlc_credential_get( &credential, p_access, "smb-user", "smb-pwd",
+                         NULL, NULL );
++    if (vlc_killed())
++    {
++        vlc_credential_clean( &credential );
++        free(psz_var_domain);
++        free( psz_decoded_path );
++        vlc_UrlClean( &url );
++        return VLC_ENOMEM;
++    }
++
+     for (;;)
+     {
+         if( smb_get_uri( p_access, &psz_uri, credential.psz_realm,
+diff --git a/modules/access/smb2.c b/modules/access/smb2.c
+index 6254fd84e26261fbe00d0a152b9d0da9c387abcb..a3d4920a972fd35699a6e74f4726a7566f252629 100644
+--- a/modules/access/smb2.c
++++ b/modules/access/smb2.c
+@@ -94,6 +94,7 @@ netbios_ns_interrupt_unregister(void)
+ #endif
+ 
+ #include "smb_common.h"
++#include "cache.h"
+ 
+ static int Open(vlc_object_t *);
+ static void Close(vlc_object_t *);
+@@ -112,6 +113,8 @@ vlc_module_begin()
+     set_callbacks(Open, Close)
+ vlc_module_end()
+ 
++VLC_ACCESS_CACHE_REGISTER(smb2_cache);
++
+ struct access_sys
+ {
+     struct smb2_context *   smb2;
+@@ -126,6 +129,8 @@ struct access_sys
+     vlc_url_t               encoded_url;
+     bool                    eof;
+     bool                    smb2_connected;
++
++    struct vlc_access_cache_entry *cache_entry;
+ };
+ 
+ struct vlc_smb2_op
+@@ -690,6 +695,16 @@ error:
+     return op.error_status;
+ }
+ 
++static void
++vlc_smb2_FreeContext(void *context)
++{
++    struct smb2_context *smb2 = context;
++
++    vlc_smb2_disconnect_share(NULL, &smb2);
++    if (smb2 != NULL)
++        smb2_destroy_context(smb2);
++}
++
+ static int
+ vlc_smb2_connect_open_share(stream_t *access, const char *url,
+                             const vlc_credential *credential,
+@@ -725,6 +740,30 @@ vlc_smb2_connect_open_share(stream_t *access, const char *url,
+         password = guest_with_valid_passwd ? "" : NULL;
+     }
+ 
++    struct vlc_access_cache_entry *cache_entry =
++        vlc_access_cache_GetSmbEntry(&smb2_cache, smb2_url->server, share,
++                                     credential->psz_username);
++    if (cache_entry != NULL)
++    {
++        struct smb2_context *smb2 = cache_entry->context;
++        int err = vlc_smb2_open_share(access, &smb2, smb2_url, do_enum);
++        if (err == 0)
++        {
++            assert(smb2 != NULL);
++
++            smb2_destroy_context(sys->smb2);
++            sys->smb2 = cache_entry->context;
++            sys->smb2_connected = true;
++            sys->cache_entry = cache_entry;
++
++            smb2_destroy_url(smb2_url);
++            msg_Dbg(access, "re-using old smb2 session");
++            return 0;
++        }
++        else
++            vlc_access_cache_entry_Delete(cache_entry);
++    }
++
+     smb2_set_security_mode(sys->smb2, SMB2_NEGOTIATE_SIGNING_ENABLED);
+     smb2_set_password(sys->smb2, password);
+     smb2_set_domain(sys->smb2, domain ? domain : "");
+@@ -751,6 +790,15 @@ vlc_smb2_connect_open_share(stream_t *access, const char *url,
+         goto error;
+     }
+ 
++    sys->cache_entry = vlc_access_cache_entry_NewSmb(sys->smb2, smb2_url->server, share,
++                                                     credential->psz_username,
++                                                     vlc_smb2_FreeContext);
++    if (sys->cache_entry == NULL)
++    {
++        op.error_status = -ENOMEM;
++        goto error;
++    }
++
+     smb2_destroy_url(smb2_url);
+     return 0;
+ 
+@@ -884,6 +932,14 @@ Open(vlc_object_t *p_obj)
+      * keystore/user interaction) */
+     vlc_credential_get(&credential, access, "smb-user", "smb-pwd", NULL,
+                        NULL);
++    if (vlc_killed())
++    {
++        vlc_credential_clean(&credential);
++        free(resolved_host);
++        ret = -EINTR;
++        goto error;
++
++    }
+     ret = vlc_smb2_connect_open_share(access, url, &credential, false);
+     if (ret == -EINVAL && credential.psz_username == NULL)
+     {
+@@ -984,11 +1040,9 @@ Close(vlc_object_t *p_obj)
+     assert(sys->smb2_connected);
+ 
+     if (sys->smb2 != NULL)
+-    {
+-        vlc_smb2_disconnect_share(access, &sys->smb2);
+-        if (sys->smb2 != NULL)
+-            smb2_destroy_context(sys->smb2);
+-    }
++        vlc_access_cache_AddEntry(&smb2_cache, sys->cache_entry);
++    else
++        vlc_access_cache_entry_Delete(sys->cache_entry);
+ 
+     vlc_UrlClean(&sys->encoded_url);
+ }
+diff --git a/modules/access_output/file.c b/modules/access_output/file.c
+index ef4f2d18d1c8997cf1f217e7198e8f1c70504d62..55e4822b9015df89d67c561159ab396343bd893f 100644
+--- a/modules/access_output/file.c
++++ b/modules/access_output/file.c
+@@ -87,6 +87,9 @@ static ssize_t Write( sout_access_out_t *p_access, block_t *p_buffer )
+         {
+             if (errno == EINTR)
+                 continue;
++            if (errno == ENOSPC)
++                vlc_dialog_display_error(p_access, "record",
++                                         "An error occurred during recording. Error: %s", vlc_strerror_c(errno));
+             block_ChainRelease (p_buffer);
+             msg_Err( p_access, "cannot write: %s", vlc_strerror_c(errno) );
+             return -1;
+@@ -304,8 +307,13 @@ static int Open( vlc_object_t *p_this )
+             if (fd != -1)
+                 break;
+             if (fd == -1)
++            {
+                 msg_Err (p_access, "cannot create %s: %s", path,
+                          vlc_strerror_c(errno));
++
++                vlc_dialog_display_error(p_access, "record",
++                                         "An error occurred during recording. Error: %s", vlc_strerror_c(errno));
++            }
+             if (overwrite || errno != EEXIST)
+                 break;
+             flags &= ~O_EXCL;
+diff --git a/modules/audio_output/audiotrack.c b/modules/audio_output/audiotrack.c
+index 1f70f00e463dc22e76da0139e5c05e575d94aec3..cb290838ec925be9df1fcbfde1878fdaee1bcc25 100644
+--- a/modules/audio_output/audiotrack.c
++++ b/modules/audio_output/audiotrack.c
+@@ -1460,6 +1460,15 @@ Stop( audio_output_t *p_aout )
+     else
+         vlc_mutex_unlock(  &p_sys->lock );
+ 
++    if( p_sys->p_dp )
++    {
++        JNI_CALL_INT( p_sys->p_dp, jfields.DynamicsProcessing.setEnabled, false );
++        CHECK_AT_EXCEPTION( "DynamicsProcessing.setEnabled" );
++
++        (*env)->DeleteGlobalRef( env, p_sys->p_dp );
++        p_sys->p_dp = NULL;
++    }
++
+     /* Release the AudioTrack object */
+     if( p_sys->p_audiotrack )
+     {
+@@ -1473,12 +1482,6 @@ Stop( audio_output_t *p_aout )
+         p_sys->p_audiotrack = NULL;
+     }
+ 
+-    if( p_sys->p_dp )
+-    {
+-        (*env)->DeleteGlobalRef( env, p_sys->p_dp );
+-        p_sys->p_dp = NULL;
+-    }
+-
+     /* Release the timestamp object */
+     if( p_sys->timestamp.p_obj )
+     {
+diff --git a/modules/codec/libass.c b/modules/codec/libass.c
+index b8f0de402cf07dd6f5a1e9add0f9897e974a1c81..fccbc29a12fee7015bdaea1d3fb4db28b23b391a 100644
+--- a/modules/codec/libass.c
++++ b/modules/codec/libass.c
+@@ -198,7 +198,7 @@ static int Create( vlc_object_t *p_this )
+ 
+             ass_add_font( p_sys->p_library, p_attach->psz_name, p_attach->p_data, p_attach->i_data );
+         }
+-        vlc_input_attachment_Delete( p_attach );
++        vlc_input_attachment_Release( p_attach );
+     }
+     free( pp_attachments );
+ 
+diff --git a/modules/codec/subsusf.c b/modules/codec/subsusf.c
+index e710e87e9e1cb4167754d53de02769c2c4435053..e91e63c0bdbf05b32f8c961e429c66aa0527b013 100644
+--- a/modules/codec/subsusf.c
++++ b/modules/codec/subsusf.c
+@@ -548,7 +548,7 @@ static int ParseImageAttachments( decoder_t *p_dec )
+                 }
+             }
+         }
+-        vlc_input_attachment_Delete( pp_attachments[ k ] );
++        vlc_input_attachment_Release( pp_attachments[ k ] );
+     }
+     free( pp_attachments );
+ 
+diff --git a/modules/demux/adaptive/http/HTTPConnection.cpp b/modules/demux/adaptive/http/HTTPConnection.cpp
+index 9e4c94a3159e9f77fa9cbb2c7615536c899b4b35..67cc54c31a8c033e107d4925af206de83b720d99 100644
+--- a/modules/demux/adaptive/http/HTTPConnection.cpp
++++ b/modules/demux/adaptive/http/HTTPConnection.cpp
+@@ -29,6 +29,7 @@
+ 
+ #include <vlc_stream.h>
+ #include <vlc_keystore.h>
++#include <vlc_interrupt.h>
+ 
+ #include <new>
+ 
+@@ -318,6 +319,12 @@ RequestStatus LibVLCHTTPConnection::request(const std::string &path,
+         vlc_http_res_set_login(source->http_res,
+                                crd.psz_username, crd.psz_password);
+     }
++    else if (vlc_killed())
++    {
++        vlc_credential_clean(&crd);
++        vlc_UrlClean(&crd_url);
++        return RequestStatus::GenericError;
++    }
+ 
+     int status = vlc_http_res_get_status(source->http_res);
+     if (status < 0)
+diff --git a/modules/demux/avformat/demux.c b/modules/demux/avformat/demux.c
+index 8db8dd2a07f55aea346e3d2e5e6fdf30094999a1..4c04f799544d5c36815b6140ca5f972b3c18633f 100644
+--- a/modules/demux/avformat/demux.c
++++ b/modules/demux/avformat/demux.c
+@@ -784,7 +784,7 @@ void avformat_CloseDemux( vlc_object_t *p_this )
+     }
+ 
+     for( int i = 0; i < p_sys->i_attachments; i++ )
+-        vlc_input_attachment_Delete( p_sys->attachments[i] );
++        vlc_input_attachment_Release( p_sys->attachments[i] );
+     TAB_CLEAN( p_sys->i_attachments, p_sys->attachments);
+ 
+     if( p_sys->p_title )
+@@ -1177,9 +1177,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+ 
+             for( i = 0; i < p_sys->i_attachments; i++ )
+             {
+-                (*ppp_attach)[i] = vlc_input_attachment_Duplicate( p_sys->attachments[i] );
+-                if((*ppp_attach)[i] == NULL)
+-                    break;
++                (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->attachments[i] );
+             }
+             *pi_int = i;
+             return VLC_SUCCESS;
+diff --git a/modules/demux/avi/avi.c b/modules/demux/avi/avi.c
+index e8ad27f342a0d64931ffef84b44e591607dc34fc..2df13f92a2887d51b3bdb8cc004c191c287799e2 100644
+--- a/modules/demux/avi/avi.c
++++ b/modules/demux/avi/avi.c
+@@ -295,7 +295,7 @@ static void Close ( vlc_object_t * p_this )
+         vlc_meta_Delete( p_sys->meta );
+ 
+     for( unsigned i = 0; i < p_sys->i_attachment; i++)
+-        vlc_input_attachment_Delete(p_sys->attachment[i]);
++        vlc_input_attachment_Release(p_sys->attachment[i]);
+     free(p_sys->attachment);
+ 
+     free( p_sys );
+@@ -1930,7 +1930,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+             {
+                 *pi_int = p_sys->i_attachment;
+                 for( unsigned i = 0; i < p_sys->i_attachment; i++ )
+-                    (*ppp_attach)[i] = vlc_input_attachment_Duplicate( p_sys->attachment[i] );
++                    (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->attachment[i] );
+                 return VLC_SUCCESS;
+             }
+             return VLC_EGENERIC;
+diff --git a/modules/demux/flac.c b/modules/demux/flac.c
+index 1b7c2c6b1a9ba38dbe3556b75169cc1aba4fa6b9..7abe78ec1694cb2d7053095772052dbf8986758c 100644
+--- a/modules/demux/flac.c
++++ b/modules/demux/flac.c
+@@ -202,7 +202,7 @@ static void Close( vlc_object_t * p_this )
+     TAB_CLEAN( p_sys->i_seekpoint, p_sys->seekpoint );
+ 
+     for( int i = 0; i < p_sys->i_attachments; i++ )
+-        vlc_input_attachment_Delete( p_sys->attachments[i] );
++        vlc_input_attachment_Release( p_sys->attachments[i] );
+     TAB_CLEAN( p_sys->i_attachments, p_sys->attachments);
+ 
+     for( int i = 0; i < p_sys->i_title_seekpoints; i++ )
+@@ -584,7 +584,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+             return VLC_EGENERIC;
+         *pi_int = p_sys->i_attachments;
+         for( int i = 0; i < p_sys->i_attachments; i++ )
+-            (*ppp_attach)[i] = vlc_input_attachment_Duplicate( p_sys->attachments[i] );
++            (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->attachments[i] );
+         return VLC_SUCCESS;
+     }
+     else if( i_query == DEMUX_GET_TITLE_INFO )
+diff --git a/modules/demux/mkv/demux.cpp b/modules/demux/mkv/demux.cpp
+index 27fc1be45fedf7866ed6cd6c4ff787bfecaf168f..2d2639b25f32fe6349a770c226234b4987075207 100644
+--- a/modules/demux/mkv/demux.cpp
++++ b/modules/demux/mkv/demux.cpp
+@@ -525,8 +525,6 @@ demux_sys_t::~demux_sys_t()
+         delete opened_segments[i];
+     for ( i=0; i<used_vsegments.size(); i++ )
+         delete used_vsegments[i];
+-    for ( i=0; i<stored_attachments.size(); i++ )
+-        delete stored_attachments[i];
+     if( meta ) vlc_meta_Delete( meta );
+ 
+     while( titles.size() )
+diff --git a/modules/demux/mkv/demux.hpp b/modules/demux/mkv/demux.hpp
+index b2606192fc517d16df70f6889ab182c3706b0d13..150cd217964efdc63c50382bdb13d3b2c3029543 100644
+--- a/modules/demux/mkv/demux.hpp
++++ b/modules/demux/mkv/demux.hpp
+@@ -204,6 +204,8 @@ struct pci_t {
+ 
+ ////////////////////////////////////////
+ 
++#include <memory>
++
+ class virtual_segment_c;
+ class chapter_item_c;
+ 
+@@ -276,7 +278,8 @@ public:
+     size_t                           i_current_title;
+ 
+     std::vector<matroska_stream_c*>  streams;
+-    std::vector<attachment_c*>       stored_attachments;
++    std::vector<std::unique_ptr<input_attachment_t,
++                    void(*)(input_attachment_t*)>> stored_attachments;
+     std::vector<matroska_segment_c*> opened_segments;
+     std::vector<virtual_segment_c*>  used_vsegments;
+     virtual_segment_c                *p_current_vsegment;
+diff --git a/modules/demux/mkv/matroska_segment_parse.cpp b/modules/demux/mkv/matroska_segment_parse.cpp
+index 2ba240f4dfab12ff6303434caf3e7e92ff0fca3b..67edba64356d7a3cdfd9bb4007fdf4bc171ba65e 100644
+--- a/modules/demux/mkv/matroska_segment_parse.cpp
++++ b/modules/demux/mkv/matroska_segment_parse.cpp
+@@ -1351,33 +1351,31 @@ void matroska_segment_c::ParseAttachments( KaxAttachments *attachments )
+     {
+         KaxFileData  &img_data     = GetChild<KaxFileData>( *attachedFile );
+         std::string attached_filename( UTFstring( GetChild<KaxFileName>( *attachedFile ) ).GetUTF8() );
+-        attachment_c *new_attachment = new attachment_c( attached_filename,
+-                                                         GetChild<KaxMimeType>( *attachedFile ),
+-                                                         img_data.GetSize() );
+-
+-        msg_Dbg( &sys.demuxer, "|   |   - %s (%s)", new_attachment->fileName(), new_attachment->mimeType() );
+-
+-        if( new_attachment->init() )
+-        {
+-            memcpy( new_attachment->p_data, img_data.GetBuffer(), img_data.GetSize() );
+-            sys.stored_attachments.push_back( new_attachment );
+-            if( !strncmp( new_attachment->mimeType(), "image/", 6 ) )
++        auto new_attachment = vlc_input_attachment_New( attached_filename.c_str(),
++                                                        GetChild<KaxMimeType>( *attachedFile ).GetValue().c_str(),
++                                                        nullptr,
++                                                        img_data.GetBuffer(),
++                                                        img_data.GetSize() );
++        if (!new_attachment)
++            continue;
++        msg_Dbg( &sys.demuxer, "|   |   - %s (%s)", new_attachment->psz_name,
++                 new_attachment->psz_mime );
++
++        if( !strncmp( new_attachment->psz_mime, "image/", 6 ) )
++        {
++            char *psz_url;
++            if( asprintf( &psz_url, "attachment://%s",
++                          new_attachment->psz_name ) >= 0 )
+             {
+-                char *psz_url;
+-                if( asprintf( &psz_url, "attachment://%s",
+-                              new_attachment->fileName() ) == -1 )
+-                    continue;
+                 if( !sys.meta )
+                     sys.meta = vlc_meta_New();
+                 vlc_meta_SetArtURL( sys.meta, psz_url );
+                 free( psz_url );
+             }
+         }
+-        else
+-        {
+-            delete new_attachment;
+-        }
+-
++        sys.stored_attachments.push_back(
++                    std::unique_ptr<input_attachment_t, decltype(&vlc_input_attachment_Release)>(
++                        new_attachment, &vlc_input_attachment_Release ) );
+         attachedFile = FindNextChild<KaxAttached>( *attachments, *attachedFile );
+     }
+ }
+diff --git a/modules/demux/mkv/mkv.cpp b/modules/demux/mkv/mkv.cpp
+index 90a5bd5bc56d2b05351c8c1b004e62c8d90939da..fd96c26a91b1fb0391d6e927e8813a289a270035 100644
+--- a/modules/demux/mkv/mkv.cpp
++++ b/modules/demux/mkv/mkv.cpp
+@@ -313,14 +313,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+                 return VLC_ENOMEM;
+             for( size_t i = 0; i < p_sys->stored_attachments.size(); i++ )
+             {
+-                attachment_c *a = p_sys->stored_attachments[i];
+-                (*ppp_attach)[i] = vlc_input_attachment_New( a->fileName(), a->mimeType(), NULL,
+-                                                             a->p_data, a->size() );
+-                if( !(*ppp_attach)[i] )
+-                {
+-                    free(*ppp_attach);
+-                    return VLC_ENOMEM;
+-                }
++                (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->stored_attachments[i].get() );
+             }
+             return VLC_SUCCESS;
+ 
+diff --git a/modules/demux/mkv/mkv.hpp b/modules/demux/mkv/mkv.hpp
+index 614e02f83eaa2ef8e3d9416ef1688904ca1a5419..2b43e8131dd63b02998792da0b7435a18d85a463 100644
+--- a/modules/demux/mkv/mkv.hpp
++++ b/modules/demux/mkv/mkv.hpp
+@@ -147,36 +147,6 @@ Type * FindNextChild(const EbmlMaster & Master, const Type & PastElt)
+ 
+ using namespace LIBMATROSKA_NAMESPACE;
+ 
+-class attachment_c
+-{
+-public:
+-    attachment_c( const std::string& _str_file_name, const std::string& _str_mime_type, int _i_size )
+-        :i_size(_i_size)
+-        ,str_file_name( _str_file_name)
+-        ,str_mime_type( _str_mime_type)
+-    {
+-        p_data = NULL;
+-    }
+-    ~attachment_c() { free( p_data ); }
+-
+-    /* Allocs the data space. Returns true if allocation went ok */
+-    bool init()
+-    {
+-        p_data = malloc( i_size );
+-        return (p_data != NULL);
+-    }
+-
+-    const char* fileName() const { return str_file_name.c_str(); }
+-    const char* mimeType() const { return str_mime_type.c_str(); }
+-    int         size() const    { return i_size; }
+-
+-    void          *p_data;
+-private:
+-    int            i_size;
+-    std::string    str_file_name;
+-    std::string    str_mime_type;
+-};
+-
+ class matroska_segment_c;
+ struct matroska_stream_c
+ {
+diff --git a/modules/demux/mp4/mp4.c b/modules/demux/mp4/mp4.c
+index e5db797c8b0fcf81431c42e6bcc4b7a99d7fcca5..f637af1b047e0c22f2d888fde923f29234266a4d 100644
+--- a/modules/demux/mp4/mp4.c
++++ b/modules/demux/mp4/mp4.c
+@@ -124,6 +124,8 @@ struct demux_sys_t
+     } hacks;
+ 
+     mp4_fragments_index_t *p_fragsindex;
++    ssize_t i_attachments;
++    input_attachment_t **pp_attachments;
+ };
+ 
+ #define DEMUX_INCREMENT (CLOCK_FREQ / 4) /* How far the pcr will go, each round */
+@@ -813,6 +815,7 @@ static int Open( vlc_object_t * p_this )
+     p_demux->pf_control = Control;
+ 
+     p_sys->context.i_lastseqnumber = UINT32_MAX;
++    p_sys->i_attachments = -1;
+ 
+     p_demux->p_sys = p_sys;
+ 
+@@ -2085,112 +2088,123 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+             input_attachment_t ***ppp_attach = va_arg( args, input_attachment_t*** );
+             int *pi_int = va_arg( args, int * );
+ 
+-            MP4_Box_t *p_udta = NULL;
+-            size_t i_count = 0;
+-            int i_index = 0;
+-
+-            /* Count number of total attachments */
+-            for( ; psz_meta_roots[i_index] && !p_udta; i_index++ )
++            if( p_sys->i_attachments == -1 )
+             {
+-                p_udta = MP4_BoxGet( p_sys->p_root, psz_meta_roots[i_index] );
+-                if ( p_udta )
+-                    i_count += MP4_BoxCount( p_udta, "covr/data" );
+-            }
++                MP4_Box_t *p_udta = NULL;
++                size_t i_count = 0;
++                int i_index = 0;
+ 
+-            for ( size_t i=0; i< ARRAY_SIZE(rgi_pict_atoms); i++ )
+-            {
+-                char rgsz_path[5];
+-                snprintf( rgsz_path, 5, "%4.4s", (char*)&rgi_pict_atoms[i] );
+-                i_count += MP4_BoxCount( p_sys->p_root, rgsz_path );
+-            }
++                /* Count number of total attachments */
++                for( ; psz_meta_roots[i_index] && !p_udta; i_index++ )
++                {
++                    p_udta = MP4_BoxGet( p_sys->p_root, psz_meta_roots[i_index] );
++                    if ( p_udta )
++                        i_count += MP4_BoxCount( p_udta, "covr/data" );
++                }
+ 
+-            if ( i_count == 0 )
+-                return VLC_EGENERIC;
++                for ( size_t i=0; i< ARRAY_SIZE(rgi_pict_atoms); i++ )
++                {
++                    char rgsz_path[5];
++                    snprintf( rgsz_path, 5, "%4.4s", (char*)&rgi_pict_atoms[i] );
++                    i_count += MP4_BoxCount( p_sys->p_root, rgsz_path );
++                }
+ 
+-            *ppp_attach = (input_attachment_t**)
+-                    vlc_alloc( i_count, sizeof(input_attachment_t*) );
+-            if( !(*ppp_attach) ) return VLC_ENOMEM;
++                if ( i_count == 0 )
++                    return VLC_EGENERIC;
+ 
+-            /* First add cover attachments */
+-            i_count = 0;
+-            size_t i_box_count = 0;
+-            if ( p_udta )
+-            {
+-                const MP4_Box_t *p_data = MP4_BoxGet( p_udta, "covr/data" );
+-                for( ; p_data; p_data = p_data->p_next )
++                p_sys->pp_attachments = (input_attachment_t**)
++                        vlc_alloc( i_count, sizeof(input_attachment_t*) );
++                if( !p_sys->pp_attachments ) return VLC_ENOMEM;
++
++                /* First add cover attachments */
++                i_count = 0;
++                size_t i_box_count = 0;
++                if ( p_udta )
+                 {
+-                    char *psz_mime;
+-                    char *psz_filename;
+-                    i_box_count++;
++                    const MP4_Box_t *p_data = MP4_BoxGet( p_udta, "covr/data" );
++                    for( ; p_data; p_data = p_data->p_next )
++                    {
++                        char *psz_mime;
++                        char *psz_filename;
++                        i_box_count++;
+ 
+-                    if ( p_data->i_type != ATOM_data || !imageTypeCompatible( BOXDATA(p_data) ) )
+-                        continue;
++                        if ( p_data->i_type != ATOM_data || !imageTypeCompatible( BOXDATA(p_data) ) )
++                            continue;
+ 
+-                    switch( BOXDATA(p_data)->e_wellknowntype )
+-                    {
+-                    case DATA_WKT_PNG:
+-                        psz_mime = strdup( "image/png" );
+-                        break;
+-                    case DATA_WKT_JPEG:
+-                        psz_mime = strdup( "image/jpeg" );
+-                        break;
+-                    case DATA_WKT_BMP:
+-                        psz_mime = strdup( "image/bmp" );
+-                        break;
+-                    default:
+-                        continue;
++                        switch( BOXDATA(p_data)->e_wellknowntype )
++                        {
++                        case DATA_WKT_PNG:
++                            psz_mime = strdup( "image/png" );
++                            break;
++                        case DATA_WKT_JPEG:
++                            psz_mime = strdup( "image/jpeg" );
++                            break;
++                        case DATA_WKT_BMP:
++                            psz_mime = strdup( "image/bmp" );
++                            break;
++                        default:
++                            continue;
++                        }
++
++                        if ( asprintf( &psz_filename, "%s/covr/data[%"PRIu64"]", psz_meta_roots[i_index - 1],
++                                       (uint64_t) i_box_count - 1 ) >= 0 )
++                        {
++                            p_sys->pp_attachments[i_count++] =
++                                vlc_input_attachment_New( psz_filename, psz_mime, "Cover picture",
++                                    BOXDATA(p_data)->p_blob, BOXDATA(p_data)->i_blob );
++                            msg_Dbg( p_demux, "adding attachment %s", psz_filename );
++                            free( psz_filename );
++                        }
++
++                        free( psz_mime );
+                     }
++                }
+ 
+-                    if ( asprintf( &psz_filename, "%s/covr/data[%"PRIu64"]", psz_meta_roots[i_index - 1],
+-                                   (uint64_t) i_box_count - 1 ) >= 0 )
++                /* Then quickdraw pict ones */
++                for ( size_t i=0; i< ARRAY_SIZE(rgi_pict_atoms); i++ )
++                {
++                    char rgsz_path[5];
++                    snprintf( rgsz_path, 5, "%4.4s", (char*)&rgi_pict_atoms[i] );
++                    const MP4_Box_t *p_pict = MP4_BoxGet( p_sys->p_root, rgsz_path );
++                    i_box_count = 0;
++                    for( ; p_pict; p_pict = p_pict->p_next )
+                     {
+-                        (*ppp_attach)[i_count++] =
+-                            vlc_input_attachment_New( psz_filename, psz_mime, "Cover picture",
+-                                BOXDATA(p_data)->p_blob, BOXDATA(p_data)->i_blob );
+-                        msg_Dbg( p_demux, "adding attachment %s", psz_filename );
+-                        free( psz_filename );
++                        if ( i_box_count++ == UINT16_MAX ) /* pnot only handles 2^16 */
++                            break;
++                        if ( p_pict->i_type != rgi_pict_atoms[i] )
++                            continue;
++                        char rgsz_location[12];
++                        snprintf( rgsz_location, 12, "%4.4s[%"PRIu16"]", (char*)&rgi_pict_atoms[i],
++                                  (uint16_t) i_box_count - 1 );
++                        p_sys->pp_attachments[i_count] = vlc_input_attachment_New( rgsz_location, "image/x-pict",
++                            "Quickdraw image", p_pict->data.p_binary->p_blob, p_pict->data.p_binary->i_blob );
++                        if ( !p_sys->pp_attachments[i_count] )
++                        {
++                            i_count = 0;
++                            break;
++                        }
++                        i_count++;
++                        msg_Dbg( p_demux, "adding attachment %s", rgsz_location );
+                     }
+-
+-                    free( psz_mime );
+                 }
+-            }
+ 
+-            /* Then quickdraw pict ones */
+-            for ( size_t i=0; i< ARRAY_SIZE(rgi_pict_atoms); i++ )
+-            {
+-                char rgsz_path[5];
+-                snprintf( rgsz_path, 5, "%4.4s", (char*)&rgi_pict_atoms[i] );
+-                const MP4_Box_t *p_pict = MP4_BoxGet( p_sys->p_root, rgsz_path );
+-                i_box_count = 0;
+-                for( ; p_pict; p_pict = p_pict->p_next )
++                if ( i_count == 0 )
+                 {
+-                    if ( i_box_count++ == UINT16_MAX ) /* pnot only handles 2^16 */
+-                        break;
+-                    if ( p_pict->i_type != rgi_pict_atoms[i] )
+-                        continue;
+-                    char rgsz_location[12];
+-                    snprintf( rgsz_location, 12, "%4.4s[%"PRIu16"]", (char*)&rgi_pict_atoms[i],
+-                              (uint16_t) i_box_count - 1 );
+-                    (*ppp_attach)[i_count] = vlc_input_attachment_New( rgsz_location, "image/x-pict",
+-                        "Quickdraw image", p_pict->data.p_binary->p_blob, p_pict->data.p_binary->i_blob );
+-                    if ( !(*ppp_attach)[i_count] )
+-                    {
+-                        i_count = 0;
+-                        break;
+-                    }
+-                    i_count++;
+-                    msg_Dbg( p_demux, "adding attachment %s", rgsz_location );
++                    free( *ppp_attach );
++                    return VLC_EGENERIC;
+                 }
++                p_sys->i_attachments = i_count;
+             }
+-
+-            if ( i_count == 0 )
++            *pi_int = p_sys->i_attachments;
++            *ppp_attach = calloc( p_sys->i_attachments, sizeof(**ppp_attach ) );
++            if( !*ppp_attach )
++                return VLC_ENOMEM;
++            for ( int i = 0; i < p_sys->i_attachments; ++i )
+             {
+-                free( *ppp_attach );
+-                return VLC_EGENERIC;
++                (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->pp_attachments[i] );
++                msg_Dbg( p_demux, "adding attachment %s", (*ppp_attach)[i]->psz_name );
+             }
+-
+-            *pi_int = i_count;
+-
++            *pi_int = p_sys->i_attachments;
+             return VLC_SUCCESS;
+         }
+ 
+@@ -2289,6 +2303,10 @@ static void Close ( vlc_object_t * p_this )
+         MP4_TrackClean( p_demux->out, &p_sys->track[i_track] );
+     free( p_sys->track );
+ 
++    for ( int i = 0; i < p_sys->i_attachments; ++i )
++        vlc_input_attachment_Release( p_sys->pp_attachments[i] );
++    free( p_sys->pp_attachments );
++
+     free( p_sys );
+ }
+ 
+diff --git a/modules/demux/mpeg/ts.c b/modules/demux/mpeg/ts.c
+index 73b95d0167af3a7449c2b352dc4004b80bd84444..6baeb470bcc70365738f35a2d38096876a2d1aed 100644
+--- a/modules/demux/mpeg/ts.c
++++ b/modules/demux/mpeg/ts.c
+@@ -554,7 +554,7 @@ static int Open( vlc_object_t *p_this )
+ static void FreeDictAttachment( void *p_value, void *p_obj )
+ {
+     VLC_UNUSED(p_obj);
+-    vlc_input_attachment_Delete( (input_attachment_t *) p_value );
++    vlc_input_attachment_Release( (input_attachment_t *) p_value );
+ }
+ 
+ static void Close( vlc_object_t *p_this )
+@@ -1177,7 +1177,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+                                          p_entry; p_entry = p_entry->p_next )
+             {
+                 msg_Err(p_demux, "GET ATTACHMENT %s", p_entry->psz_key);
+-                (*ppp_attach)[*pi_int] = vlc_input_attachment_Duplicate(
++                (*ppp_attach)[*pi_int] = vlc_input_attachment_Hold(
+                                                 (input_attachment_t *) p_entry->p_value );
+                 if( (*ppp_attach)[*pi_int] )
+                     (*pi_int)++;
+diff --git a/modules/demux/ogg.c b/modules/demux/ogg.c
+index d4af57ff7f9dae28c62e7984520496aa51c0725c..9c657b7e727d8154e4d345af15f4ff8a752a3799 100644
+--- a/modules/demux/ogg.c
++++ b/modules/demux/ogg.c
+@@ -837,7 +837,7 @@ static int Control( demux_t *p_demux, int i_query, va_list args )
+                 return VLC_ENOMEM;
+             *pi_int = p_sys->i_attachments;
+             for( int i = 0; i < p_sys->i_attachments; i++ )
+-                (*ppp_attach)[i] = vlc_input_attachment_Duplicate( p_sys->attachments[i] );
++                (*ppp_attach)[i] = vlc_input_attachment_Hold( p_sys->attachments[i] );
+             return VLC_SUCCESS;
+         }
+ 
+@@ -2314,7 +2314,7 @@ static void Ogg_EndOfStream( demux_t *p_demux )
+     p_ogg->p_meta = NULL;
+ 
+     for(int i=0; i<p_ogg->i_attachments; i++)
+-        vlc_input_attachment_Delete( p_ogg->attachments[i] );
++        vlc_input_attachment_Release( p_ogg->attachments[i] );
+     TAB_CLEAN(p_ogg->i_attachments, p_ogg->attachments);
+ 
+     for ( int i=0; i < p_ogg->i_seekpoints; i++ )
+diff --git a/modules/services_discovery/upnp.cpp b/modules/services_discovery/upnp.cpp
+index ae64e6143a73725ad4f8cec9b05e2842a57e7418..d1268f999f4468bf0eb00b5de22534beb641a0b4 100644
+--- a/modules/services_discovery/upnp.cpp
++++ b/modules/services_discovery/upnp.cpp
+@@ -8,10 +8,6 @@
+  *          Mirsal Ennaime <mirsal dot ennaime at gmail dot com>
+  *          Hugo Beauzée-Luyssen <hugo@beauzee.fr>
+  *          Shaleen Jain <shaleen@jain.sh>
+- *          William Ung <william1.ung@epitech.eu>
+- *          Felix Paul Kühne <fkuehne # videolan.org>
+- *          Bastien Penavayre <swac31@gmail.com>
+- *          Andreas Krug <akrug@arcor.de>
+  *
+  * This program is free software; you can redistribute it and/or modify it
+  * under the terms of the GNU Lesser General Public License as published by
+@@ -86,6 +82,7 @@ const char* SATIP_SERVER_DEVICE_TYPE = "urn:ses-com:device:SatIPServer:1";
+ struct services_discovery_sys_t
+ {
+     UpnpInstanceWrapper* p_upnp;
++    std::shared_ptr<SD::MediaServerList> p_server_list;
+     vlc_thread_t         thread;
+ };
+ 
+@@ -95,8 +92,8 @@ struct access_sys_t
+ };
+ 
+ UpnpInstanceWrapper* UpnpInstanceWrapper::s_instance;
++UpnpInstanceWrapper::Listeners UpnpInstanceWrapper::s_listeners;
+ vlc_mutex_t UpnpInstanceWrapper::s_lock = VLC_STATIC_MUTEX;
+-SD::MediaServerList *UpnpInstanceWrapper::p_server_list = NULL;
+ 
+ /*
+  * VLC callback prototypes
+@@ -228,7 +225,7 @@ SearchThread( void *p_data )
+ 
+     /* Search for media servers */
+     int i_res = UpnpSearchAsync( p_sys->p_upnp->handle(), 5,
+-            MEDIA_SERVER_DEVICE_TYPE, p_sys->p_upnp );
++            MEDIA_SERVER_DEVICE_TYPE, MEDIA_SERVER_DEVICE_TYPE );
+     if( i_res != UPNP_E_SUCCESS )
+     {
+         msg_Err( p_sd, "Error sending search request: %s", UpnpGetErrorMessage( i_res ) );
+@@ -237,7 +234,7 @@ SearchThread( void *p_data )
+ 
+     /* Search for Sat Ip servers*/
+     i_res = UpnpSearchAsync( p_sys->p_upnp->handle(), 5,
+-            SATIP_SERVER_DEVICE_TYPE, p_sys->p_upnp );
++            SATIP_SERVER_DEVICE_TYPE, MEDIA_SERVER_DEVICE_TYPE );
+     if( i_res != UPNP_E_SUCCESS )
+         msg_Err( p_sd, "Error sending search request: %s", UpnpGetErrorMessage( i_res ) );
+     return NULL;
+@@ -257,20 +254,34 @@ static int Open( vlc_object_t *p_this )
+ 
+     p_sd->description = _("Universal Plug'n'Play");
+ 
+-    p_sys->p_upnp = UpnpInstanceWrapper::get( p_this, p_sd );
++    p_sys->p_upnp = UpnpInstanceWrapper::get( p_this );
+     if ( !p_sys->p_upnp )
+     {
+         free(p_sys);
+         return VLC_EGENERIC;
+     }
+ 
++    try
++    {
++        p_sys->p_server_list = std::make_shared<SD::MediaServerList>( p_sd );
++    }
++    catch ( const std::bad_alloc& )
++    {
++        msg_Err( p_sd, "Failed to create a MediaServerList");
++        p_sys->p_upnp->release();
++        free(p_sys);
++        return VLC_EGENERIC;
++    }
++    p_sys->p_upnp->addListener( p_sys->p_server_list );
++
+     /* XXX: Contrary to what the libupnp doc states, UpnpSearchAsync is
+      * blocking (select() and send() are called). Therefore, Call
+      * UpnpSearchAsync from an other thread. */
+     if ( vlc_clone( &p_sys->thread, SearchThread, p_this,
+                     VLC_THREAD_PRIORITY_LOW ) )
+     {
+-        p_sys->p_upnp->release( true );
++        p_sys->p_upnp->removeListener( p_sys->p_server_list );
++        p_sys->p_upnp->release();
+         free(p_sys);
+         return VLC_EGENERIC;
+     }
+@@ -287,7 +298,8 @@ static void Close( vlc_object_t *p_this )
+     services_discovery_sys_t *p_sys = p_sd->p_sys;
+ 
+     vlc_join( p_sys->thread, NULL );
+-    p_sys->p_upnp->release( true );
++    p_sys->p_upnp->removeListener( p_sys->p_server_list );
++    p_sys->p_upnp->release();
+     free( p_sys );
+ }
+ 
+@@ -680,8 +692,11 @@ void MediaServerList::removeServer( const std::string& udn )
+ /*
+  * Handles servers listing UPnP events
+  */
+-int MediaServerList::Callback( Upnp_EventType event_type, UpnpEventPtr p_event )
++int MediaServerList::onEvent( Upnp_EventType event_type, UpnpEventPtr p_event, void* p_user_data )
+ {
++    if (p_user_data != MEDIA_SERVER_DEVICE_TYPE)
++        return 0;
++
+     switch( event_type )
+     {
+     case UPNP_DISCOVERY_ADVERTISEMENT_ALIVE:
+@@ -694,23 +709,14 @@ int MediaServerList::Callback( Upnp_EventType event_type, UpnpEventPtr p_event )
+         int i_res;
+         i_res = UpnpDownloadXmlDoc( UpnpDiscovery_get_Location_cstr( p_discovery ), &p_description_doc );
+ 
+-        MediaServerList *self = UpnpInstanceWrapper::lockMediaServerList();
+-        if ( !self )
+-        {
+-            UpnpInstanceWrapper::unlockMediaServerList();
+-            return UPNP_E_CANCELED;
+-        }
+-
+         if ( i_res != UPNP_E_SUCCESS )
+         {
+-            msg_Warn( self->m_sd, "Could not download device description! "
++            msg_Warn( m_sd, "Could not download device description! "
+                             "Fetching data from %s failed: %s",
+                             UpnpDiscovery_get_Location_cstr( p_discovery ), UpnpGetErrorMessage( i_res ) );
+-            UpnpInstanceWrapper::unlockMediaServerList();
+             return i_res;
+         }
+-        self->parseNewServer( p_description_doc, UpnpDiscovery_get_Location_cstr( p_discovery ) );
+-        UpnpInstanceWrapper::unlockMediaServerList();
++        parseNewServer( p_description_doc, UpnpDiscovery_get_Location_cstr( p_discovery ) );
+         ixmlDocument_free( p_description_doc );
+     }
+     break;
+@@ -718,29 +724,19 @@ int MediaServerList::Callback( Upnp_EventType event_type, UpnpEventPtr p_event )
+     case UPNP_DISCOVERY_ADVERTISEMENT_BYEBYE:
+     {
+         const UpnpDiscovery* p_discovery = ( const UpnpDiscovery* )p_event;
+-
+-        MediaServerList *self = UpnpInstanceWrapper::lockMediaServerList();
+-        if ( self )
+-            self->removeServer( UpnpDiscovery_get_DeviceID_cstr( p_discovery ) );
+-        UpnpInstanceWrapper::unlockMediaServerList();
++        removeServer( UpnpDiscovery_get_DeviceID_cstr( p_discovery ) );
+     }
+     break;
+ 
+     case UPNP_EVENT_SUBSCRIBE_COMPLETE:
+     {
+-        MediaServerList *self = UpnpInstanceWrapper::lockMediaServerList();
+-        if ( self )
+-            msg_Warn( self->m_sd, "subscription complete" );
+-        UpnpInstanceWrapper::unlockMediaServerList();
++        msg_Warn( m_sd, "subscription complete" );
+     }
+         break;
+ 
+     case UPNP_DISCOVERY_SEARCH_TIMEOUT:
+     {
+-        MediaServerList *self = UpnpInstanceWrapper::lockMediaServerList();
+-        if ( self )
+-            msg_Warn( self->m_sd, "search timeout" );
+-        UpnpInstanceWrapper::unlockMediaServerList();
++        msg_Warn( m_sd, "search timeout" );
+     }
+         break;
+ 
+@@ -752,10 +748,7 @@ int MediaServerList::Callback( Upnp_EventType event_type, UpnpEventPtr p_event )
+ 
+     default:
+     {
+-        MediaServerList *self = UpnpInstanceWrapper::lockMediaServerList();
+-        if ( self )
+-            msg_Err( self->m_sd, "Unhandled event, please report ( type=%d )", event_type );
+-        UpnpInstanceWrapper::unlockMediaServerList();
++        msg_Err( m_sd, "Unhandled event, please report ( type=%d )", event_type );
+     }
+         break;
+     }
+@@ -1301,7 +1294,7 @@ static int Open( vlc_object_t *p_this )
+         return VLC_ENOMEM;
+ 
+     p_access->p_sys = p_sys;
+-    p_sys->p_upnp = UpnpInstanceWrapper::get( p_this, NULL );
++    p_sys->p_upnp = UpnpInstanceWrapper::get( p_this );
+     if ( !p_sys->p_upnp )
+     {
+         delete p_sys;
+@@ -1319,7 +1312,7 @@ static void Close( vlc_object_t* p_this )
+     stream_t* p_access = (stream_t*)p_this;
+     access_sys_t *sys = (access_sys_t *)p_access->p_sys;
+ 
+-    sys->p_upnp->release( false );
++    sys->p_upnp->release();
+     delete sys;
+ }
+ 
+@@ -1407,7 +1400,7 @@ static IP_ADAPTER_ADDRESSES* ListAdapters()
+     return addresses;
+ }
+ 
+-static char* getPreferedAdapter()
++static char* getPreferedAdapter(vlc_object_t *)
+ {
+     IP_ADAPTER_ADDRESSES *p_adapter, *addresses;
+ 
+@@ -1532,7 +1525,7 @@ done:
+ #include <SystemConfiguration/SystemConfiguration.h>
+ #include "vlc_charset.h"
+ 
+-inline char *getPreferedAdapter()
++inline char *getPreferedAdapter(vlc_object_t *)
+ {
+     SCDynamicStoreRef session = SCDynamicStoreCreate(NULL, CFSTR("session"), NULL, NULL);
+     if (session == NULL)
+@@ -1564,7 +1557,7 @@ inline bool necessaryFlagsSetOnInterface(struct ifaddrs *anInterface)
+     return false;
+ }
+ 
+-inline char *getPreferedAdapter()
++inline char *getPreferedAdapter(vlc_object_t *)
+ {
+     struct ifaddrs *listOfInterfaces;
+     struct ifaddrs *anInterface;
+@@ -1592,9 +1585,144 @@ inline char *getPreferedAdapter()
+ 
+ #endif
+ 
+-#else /* *nix and Android */
++#elif defined(__ANDROID__)  /* Android */
++
++#include <array>
++#include <sys/ioctl.h>
++
++static char *getPreferedAdapterAndroid(int ioctl_sock, vlc_object_t *obj)
++{
++    static constexpr auto MAX_INTERFACES = 0x100u;
++    struct ifreq intf_array[MAX_INTERFACES];
++
++    struct ifconf intf_requests;
++    intf_requests.ifc_len = sizeof(intf_array),
++    intf_requests.ifc_ifcu.ifcu_buf = reinterpret_cast<caddr_t>(intf_array);
++
++    /* Interface list request. */
++    if (ioctl(ioctl_sock, SIOCGIFCONF, &intf_requests) < 0)
++    {
++        msg_Err(obj, "Couldn't fetch interface list");
++        return NULL;
++    }
++
++    static constexpr auto PREFIX_MAX_SIZE = 0x10u;
++    /* All interfaces will be matched to theses prefixs and stored to the
++     * priority array below. */
++    struct intf_prefix
++    {
++        /* The lower the numeric value of the enum is, the most priority the
++         * interface will have (So here, we prioritize VPN then ethernet and
++         * then wifi). */
++        enum
++        {
++            INTF_PRIO_VPN = 0,
++            INTF_PRIO_ETHERNET,
++            INTF_PRIO_WIFI,
++
++            INTF_PRIO_COUNT,
++        } priority;
++        char prefix[PREFIX_MAX_SIZE];
++    };
++
++    /* Priority/Prefix interface match array. */
++    static constexpr std::array<intf_prefix, 6> INTF_PREFIXS{{
++        {intf_prefix::INTF_PRIO_VPN, "ppp"},
++        {intf_prefix::INTF_PRIO_VPN, "tun"},
++        {intf_prefix::INTF_PRIO_VPN, "tap"},
++        {intf_prefix::INTF_PRIO_ETHERNET, "eth"},
++        {intf_prefix::INTF_PRIO_ETHERNET, "enp"},
++        {intf_prefix::INTF_PRIO_WIFI, "wlan"},
++    }};
++
++    std::array<const struct ifreq *, intf_prefix::INTF_PRIO_COUNT>
++        valid_interfaces{};
++
++    /* Loop through all the interfaces. */
++    for (int i = 0; i < intf_requests.ifc_len; i += sizeof(intf_array[0]))
++    {
++        struct ifreq *intf_req = (struct ifreq *)(intf_requests.ifc_buf + i);
++        const char *name = intf_req->ifr_ifrn.ifrn_name;
++
++        /* Fetch interface flags. */
++        if (ioctl(ioctl_sock, SIOCGIFFLAGS, intf_req) < 0)
++        {
++            msg_Warn(obj, "Couldn't fetch interface flags for '%s'", name);
++            continue;
++        }
++
++        const bool is_loopback = intf_req->ifr_flags & IFF_LOOPBACK;
++        const bool is_up = intf_req->ifr_flags & IFF_UP;
++        const bool supports_multicast = intf_req->ifr_flags & IFF_MULTICAST;
++        if (is_loopback || !is_up || !supports_multicast)
++        {
++            const auto yes_no = [](bool b) -> const char *
++            { return b ? "yes" : "no"; };
++            msg_Dbg(obj,
++                    "Skipping interface '%s' (lo=%s, up=%s, mutlicast=%s)",
++                    name,
++                    yes_no(is_loopback),
++                    yes_no(is_up),
++                    yes_no(supports_multicast));
++            continue;
++        }
++
++        bool is_valid = false;
++        for (const auto &prefix : INTF_PREFIXS)
++        {
++            if (!strncmp(name, prefix.prefix, strlen(prefix.prefix)))
++            {
++                msg_Dbg(obj, "Interface '%s' is valid", name);
++
++                is_valid = true;
++
++                /* Always prioritize the first interface found if there is two
++                 * or more same kind. */
++                if (valid_interfaces[prefix.priority] == nullptr)
++                    valid_interfaces[prefix.priority] = intf_req;
+ 
+-inline char *getPreferedAdapter()
++                break;
++            }
++        }
++
++        if (!is_valid)
++            msg_Dbg(obj, "Interface '%s' is invalid", name);
++    }
++
++    /* Valid interfaces are already stored in priority order, just return the
++     * first valid one. */
++    for (const auto *valid_intf : valid_interfaces)
++    {
++        if (valid_intf != nullptr)
++            return strdup(valid_intf->ifr_ifrn.ifrn_name);
++    }
++    return NULL;
++}
++
++static char *getPreferedAdapter(vlc_object_t *obj)
++{
++    /*
++     * XXX: Android doesn't implement getifaddrs() until API 24. VLC is
++     * currently stuck at API 21. For clarity we then use an ioctl socket to
++     * retrieve IPv4 *only* compliant interfaces. Proper IPv6 support will be
++     * there for 4.0...
++     */
++    const int ioctl_sock = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP);
++    if (ioctl_sock == -1)
++    {
++        msg_Err(obj, "Failed to open the ioctl to fetch net intf infos");
++        return NULL;
++    }
++
++    char *ret = getPreferedAdapterAndroid(ioctl_sock, obj);
++
++    close(ioctl_sock);
++    return ret;
++}
++
++#else /* *nix */
++
++inline char *getPreferedAdapter(vlc_object_t *)
+ {
+     return NULL;
+ }
+@@ -1608,26 +1736,14 @@ static char *getIpv4ForMulticast()
+ 
+ #endif /* _WIN32 */
+ 
+-UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj, services_discovery_t *p_sd)
++UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj)
+ {
+-    SD::MediaServerList *p_server_list = NULL;
+-    if (p_sd)
+-    {
+-        p_server_list = new(std::nothrow) SD::MediaServerList( p_sd );
+-        if ( unlikely( p_server_list == NULL ) )
+-        {
+-            msg_Err( p_sd, "Failed to create a MediaServerList");
+-            return NULL;
+-        }
+-    }
+-
+     vlc_mutex_locker lock( &s_lock );
+     if ( s_instance == NULL )
+     {
+         UpnpInstanceWrapper* instance = new(std::nothrow) UpnpInstanceWrapper;
+         if ( unlikely( !instance ) )
+         {
+-            delete p_server_list;
+             return NULL;
+         }
+ 
+@@ -1636,8 +1752,8 @@ UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj, services_disc
+     #if UPNP_VERSION >= 10803 || defined( UPNP_ENABLE_IPV6 )
+         char* psz_miface = var_InheritString( p_obj, "miface" );
+         if (psz_miface == NULL)
+-            psz_miface = getPreferedAdapter();
+-        msg_Info( p_obj, "Initializing libupnp on '%s' interface", psz_miface ? psz_miface : "default" );
++            psz_miface = getPreferedAdapter(p_obj);
++        msg_Info( p_obj, "Initializating libupnp on '%s' interface", psz_miface ? psz_miface : "default" );
+         int i_res = UpnpInit2( psz_miface, 0 );
+         free( psz_miface );
+     #else
+@@ -1650,7 +1766,6 @@ UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj, services_disc
+         {
+             msg_Err( p_obj, "Initialization failed: %s", UpnpGetErrorMessage( i_res ) );
+             delete instance;
+-            delete p_server_list;
+             return NULL;
+         }
+ 
+@@ -1662,7 +1777,6 @@ UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj, services_disc
+         {
+             msg_Err( p_obj, "Client registration failed: %s", UpnpGetErrorMessage( i_res ) );
+             delete instance;
+-            delete p_server_list;
+             return NULL;
+         }
+ 
+@@ -1674,30 +1788,18 @@ UpnpInstanceWrapper *UpnpInstanceWrapper::get(vlc_object_t *p_obj, services_disc
+             msg_Err( p_obj, "Failed to set maximum content length: %s",
+                     UpnpGetErrorMessage( i_res ));
+             delete instance;
+-            delete p_server_list;
+             return NULL;
+         }
+         s_instance = instance;
+     }
+     s_instance->m_refcount++;
+-    // This assumes a single UPNP SD instance
+-    if (p_server_list != NULL)
+-    {
+-        assert(!UpnpInstanceWrapper::p_server_list);
+-        UpnpInstanceWrapper::p_server_list = p_server_list;
+-    }
+     return s_instance;
+ }
+ 
+-void UpnpInstanceWrapper::release(bool isSd)
++void UpnpInstanceWrapper::release()
+ {
+     UpnpInstanceWrapper *p_delete = NULL;
+     vlc_mutex_locker lock( &s_lock );
+-    if ( isSd )
+-    {
+-        delete UpnpInstanceWrapper::p_server_list;
+-        UpnpInstanceWrapper::p_server_list = NULL;
+-    }
+     if (--s_instance->m_refcount == 0)
+     {
+         p_delete = s_instance;
+@@ -1713,26 +1815,30 @@ UpnpClient_Handle UpnpInstanceWrapper::handle() const
+ 
+ int UpnpInstanceWrapper::Callback(Upnp_EventType event_type, UpnpEventPtr p_event, void *p_user_data)
+ {
+-    VLC_UNUSED(p_user_data);
+-    vlc_mutex_lock( &s_lock );
+-    if ( !UpnpInstanceWrapper::p_server_list )
++    for (Listeners::iterator iter = s_listeners.begin(); iter != s_listeners.end(); ++iter)
+     {
+-        vlc_mutex_unlock( &s_lock );
+-        /* no MediaServerList available (anymore), do nothing */
+-        return 0;
++        (*iter)->onEvent(event_type, p_event, p_user_data);
+     }
+-    vlc_mutex_unlock( &s_lock );
+-    SD::MediaServerList::Callback( event_type, p_event );
++
+     return 0;
+ }
+ 
+-SD::MediaServerList *UpnpInstanceWrapper::lockMediaServerList()
++void UpnpInstanceWrapper::addListener(ListenerPtr listener)
+ {
+-    vlc_mutex_lock( &s_lock ); /* do not allow deleting the p_server_list while using it */
+-    return UpnpInstanceWrapper::p_server_list;
++    vlc_mutex_lock( &s_lock );
++    if ( std::find( s_listeners.begin(), s_listeners.end(), listener) != s_listeners.end() )
++        return;
++    s_listeners.push_back( std::move(listener) );
++    vlc_mutex_unlock( &s_lock );
+ }
+ 
+-void UpnpInstanceWrapper::unlockMediaServerList()
++void UpnpInstanceWrapper::removeListener(ListenerPtr listener)
+ {
++    vlc_mutex_lock( &s_lock );
++    Listeners::iterator iter = std::find( s_listeners.begin(), s_listeners.end(), listener );
++    if ( iter == s_listeners.end() )
++        return;
++
++    s_listeners.erase( iter );
+     vlc_mutex_unlock( &s_lock );
+ }
+diff --git a/modules/services_discovery/upnp.hpp b/modules/services_discovery/upnp.hpp
+index 352079c5954279062be4ac11ce93362769d2ae78..561ece594b4d834f5968a29e591ca9810dca5ab4 100644
+--- a/modules/services_discovery/upnp.hpp
++++ b/modules/services_discovery/upnp.hpp
+@@ -1,13 +1,13 @@
+ /*****************************************************************************
+  * upnp.hpp :  UPnP discovery module (libupnp) header
+  *****************************************************************************
+- * Copyright (C) 2004-2016 VLC authors and VideoLAN
+- * $Id$
++ * Copyright (C) 2004-2018 VLC authors and VideoLAN
+  *
+  * Authors: Rémi Denis-Courmont (original plugin)
+  *          Christian Henz <henz # c-lab.de>
+  *          Mirsal Ennaime <mirsal dot ennaime at gmail dot com>
+  *          Hugo Beauzée-Luyssen <hugo@beauzee.fr>
++ *          Shaleen Jain <shaleen@jain.sh>
+  *
+  * This program is free software; you can redistribute it and/or modify it
+  * under the terms of the GNU Lesser General Public License as published by
+@@ -30,6 +30,7 @@
+ 
+ #include <vector>
+ #include <string>
++#include <memory>
+ 
+ #include <upnp/upnp.h>
+ 
+@@ -58,26 +59,38 @@ namespace SD
+  */
+ class UpnpInstanceWrapper
+ {
++public:
++    class Listener
++    {
++        public:
++        virtual ~Listener() {}
++        virtual int onEvent( Upnp_EventType event_type,
++                             UpnpEventPtr p_event,
++                             void* p_user_data ) = 0;
++    };
++
++private:
++    static UpnpInstanceWrapper* s_instance;
++    static vlc_mutex_t s_lock;
++    UpnpClient_Handle m_handle;
++    int m_refcount;
++    typedef std::shared_ptr<Listener> ListenerPtr;
++    typedef std::vector<ListenerPtr> Listeners;
++    static Listeners s_listeners;
++
+ public:
+     // This increases the refcount before returning the instance
+-    static UpnpInstanceWrapper* get(vlc_object_t* p_obj, services_discovery_t *p_sd);
+-    void release(bool isSd);
++    static UpnpInstanceWrapper* get( vlc_object_t* p_obj );
++    void release();
+     UpnpClient_Handle handle() const;
+-    static SD::MediaServerList *lockMediaServerList();
+-    static void unlockMediaServerList();
++    void addListener(ListenerPtr listener);
++    void removeListener(ListenerPtr listener);
+ 
+ private:
+     static int Callback( Upnp_EventType event_type, UpnpEventPtr p_event, void* p_user_data );
+ 
+     UpnpInstanceWrapper();
+     ~UpnpInstanceWrapper();
+-
+-private:
+-    static UpnpInstanceWrapper* s_instance;
+-    static vlc_mutex_t s_lock;
+-    UpnpClient_Handle m_handle;
+-    static SD::MediaServerList* p_server_list;
+-    int m_refcount;
+ };
+ 
+ namespace SD
+@@ -98,7 +111,7 @@ struct MediaServerDesc
+ };
+ 
+ 
+-class MediaServerList
++class MediaServerList : public UpnpInstanceWrapper::Listener
+ {
+ public:
+ 
+@@ -108,7 +121,9 @@ public:
+     bool addServer(MediaServerDesc *desc );
+     void removeServer(const std::string &udn );
+     MediaServerDesc* getServer( const std::string& udn );
+-    static int Callback( Upnp_EventType event_type, UpnpEventPtr p_event );
++    int onEvent( Upnp_EventType event_type,
++                 UpnpEventPtr p_event,
++                 void* p_user_data ) override;
+ 
+ private:
+     void parseNewServer( IXML_Document* doc, const std::string& location );
+diff --git a/modules/text_renderer/freetype/fonts/android.c b/modules/text_renderer/freetype/fonts/android.c
+index 08e7007c48ed09951dc6585d91150d8258d050b4..ab77d5acf5fadf05bac0f3034b9daac3a8cd2cbe 100644
+--- a/modules/text_renderer/freetype/fonts/android.c
++++ b/modules/text_renderer/freetype/fonts/android.c
+@@ -84,9 +84,31 @@ static int Android_ParseFont( filter_t *p_filter, xml_reader_t *p_xml,
+      * We don't need all font weights. Only 400 (regular) and 700 (bold)
+      */
+     if( i_weight == 400 || i_weight == 700 )
+-        if( asprintf( &psz_fontfile, "%s/%s", ANDROID_FONT_PATH, psz_val ) < 0
+-         || !NewFont( psz_fontfile, 0, b_bold, b_italic, p_family ) )
++    {
++        /* left trim */
++        while( *psz_val && *psz_val <= ' ' )
++            psz_val++;
++        /* right trim */
++        size_t len = strlen( psz_val );
++        if( len > 1 )
++        {
++            const char *psz_end = psz_val + len;
++            while( psz_end > psz_val + 1 && psz_end[-1] <= ' ' )
++                psz_end--;
++            len = psz_end - psz_val;
++        }
++
++        psz_fontfile = malloc( sizeof(ANDROID_FONT_PATH) + 1 + len );
++        if( !psz_fontfile )
+             return VLC_ENOMEM;
++        psz_fontfile[0] = '\0';
++        strcat( psz_fontfile, ANDROID_FONT_PATH );
++        strcat( psz_fontfile, "/" );
++        strncat( psz_fontfile, psz_val, len );
++
++        if( !NewFont( psz_fontfile, 0, b_bold, b_italic, p_family ) )
++            return VLC_ENOMEM;
++    }
+ 
+     return VLC_SUCCESS;
+ }
+diff --git a/modules/text_renderer/freetype/freetype.c b/modules/text_renderer/freetype/freetype.c
+index c30749ce29439ac10b7b422d737478d1cc97b52b..4c99697a40c9211532b086e3ed6e9c56b090beda 100644
+--- a/modules/text_renderer/freetype/freetype.c
++++ b/modules/text_renderer/freetype/freetype.c
+@@ -333,7 +333,7 @@ static int LoadFontsFromAttachments( filter_t *p_filter )
+     if( !p_sys->pp_font_attachments )
+     {
+         for( int i = 0; i < i_attachments_cnt; ++i )
+-            vlc_input_attachment_Delete( pp_attachments[ i ] );
++            vlc_input_attachment_Release( pp_attachments[ i ] );
+         free( pp_attachments );
+         return VLC_ENOMEM;
+     }
+@@ -399,7 +399,7 @@ static int LoadFontsFromAttachments( filter_t *p_filter )
+         }
+         else
+         {
+-            vlc_input_attachment_Delete( p_attach );
++            vlc_input_attachment_Release( p_attach );
+         }
+     }
+ 
+@@ -436,7 +436,7 @@ error:
+         free( psz_lc );
+ 
+     for( int i = k + 1; i < i_attachments_cnt; ++i )
+-        vlc_input_attachment_Delete( pp_attachments[ i ] );
++        vlc_input_attachment_Release( pp_attachments[ i ] );
+ 
+     free( pp_attachments );
+     return VLC_ENOMEM;
+@@ -1536,7 +1536,7 @@ static void Destroy( vlc_object_t *p_this )
+     if( p_sys->pp_font_attachments )
+     {
+         for( int k = 0; k < p_sys->i_font_attachments; k++ )
+-            vlc_input_attachment_Delete( p_sys->pp_font_attachments[k] );
++            vlc_input_attachment_Release( p_sys->pp_font_attachments[k] );
+ 
+         free( p_sys->pp_font_attachments );
+     }
+diff --git a/src/Makefile.am b/src/Makefile.am
+index 869a5ebd2ff7cce40e88ff1d56ac8470e58033f5..c70f69e1ea0662c9b36adaf7dc66578255b1aebc 100644
+--- a/src/Makefile.am
++++ b/src/Makefile.am
+@@ -61,6 +61,7 @@ pluginsinclude_HEADERS = \
+ 	../include/vlc_interface.h \
+ 	../include/vlc_keystore.h \
+ 	../include/vlc_main.h \
++	../include/vlc_list.h \
+ 	../include/vlc_md5.h \
+ 	../include/vlc_messages.h \
+ 	../include/vlc_meta.h \
+@@ -240,6 +241,7 @@ libvlccore_la_SOURCES = \
+ 	input/info.h \
+ 	input/meta.c \
+ 	input/clock.h \
++	input/attachment.c \
+ 	input/decoder.h \
+ 	input/demux.h \
+ 	input/es_out.h \
+diff --git a/src/input/control.c b/src/input/control.c
+index 0b37545a00d257dc6d46e9116ef04608e1694e4c..37e5155d6746cb575ce3ae7e7b4eeba7bc160277 100644
+--- a/src/input/control.c
++++ b/src/input/control.c
+@@ -467,7 +467,7 @@ int input_vaControl( input_thread_t *p_input, int i_query, va_list args )
+             *pi_attachment = priv->i_attachment;
+             *ppp_attachment = vlc_alloc( priv->i_attachment, sizeof(input_attachment_t*));
+             for( int i = 0; i < priv->i_attachment; i++ )
+-                (*ppp_attachment)[i] = vlc_input_attachment_Duplicate( priv->attachment[i] );
++                (*ppp_attachment)[i] = vlc_input_attachment_Hold( priv->attachment[i] );
+ 
+             vlc_mutex_unlock( &priv->p_item->lock );
+             return VLC_SUCCESS;
+@@ -483,7 +483,7 @@ int input_vaControl( input_thread_t *p_input, int i_query, va_list args )
+             {
+                 if( !strcmp( priv->attachment[i]->psz_name, psz_name ) )
+                 {
+-                    *pp_attachment = vlc_input_attachment_Duplicate(priv->attachment[i] );
++                    *pp_attachment = vlc_input_attachment_Hold(priv->attachment[i] );
+                     vlc_mutex_unlock( &priv->p_item->lock );
+                     return VLC_SUCCESS;
+                 }
+diff --git a/src/input/es_out.c b/src/input/es_out.c
+index d64ce58ec2b445bfe26f612d53b79fb21284e57b..4be24ba84939ebf55a66c88386f7acc7bbfad40b 100644
+--- a/src/input/es_out.c
++++ b/src/input/es_out.c
+@@ -323,7 +323,7 @@ es_out_t *input_EsOutNew( input_thread_t *p_input, int i_rate )
+     TAB_INIT( p_sys->i_es, p_sys->es );
+ 
+     /* */
+-    EsOutPropsInit( &p_sys->video, true, p_input, ES_OUT_ES_POLICY_SIMULTANEOUS,
++    EsOutPropsInit( &p_sys->video, true, p_input, ES_OUT_ES_POLICY_EXCLUSIVE,
+                     NULL, NULL, NULL, NULL );
+     EsOutPropsInit( &p_sys->audio, true, p_input, ES_OUT_ES_POLICY_EXCLUSIVE,
+                     "audio-track-id", "audio-track", "audio-language", "audio" );
+diff --git a/src/input/input.c b/src/input/input.c
+index 8d5c10b073fcdc2349aa85d9107e018b06018c56..1de75e870090017c40036327c4b55a6d5fca5e7f 100644
+--- a/src/input/input.c
++++ b/src/input/input.c
+@@ -98,9 +98,8 @@ static void InputGetExtraFiles( input_thread_t *p_input,
+                                 int *pi_list, char ***pppsz_list,
+                                 const char **psz_access, const char *psz_path );
+ 
+-static void AppendAttachment( int *pi_attachment, input_attachment_t ***ppp_attachment,
+-                              const demux_t ***ppp_attachment_demux,
+-                              int i_new, input_attachment_t **pp_new, const demux_t *p_demux );
++static void AppendAttachment(input_thread_t* p_input,
++                              int i_new, input_attachment_t **pp_new);
+ 
+ #define SLAVE_ADD_NOFLAG    0
+ #define SLAVE_ADD_FORCED    (1<<0)
+@@ -324,7 +323,6 @@ static input_thread_t *Create( vlc_object_t *p_parent, input_item_t *p_item,
+     memset( &priv->bookmark, 0, sizeof(priv->bookmark) );
+     TAB_INIT( priv->i_bookmark, priv->pp_bookmark );
+     TAB_INIT( priv->i_attachment, priv->attachment );
+-    priv->attachment_demux = NULL;
+     priv->p_sout   = NULL;
+     priv->b_out_pace_control = false;
+     priv->p_renderer = p_renderer && b_preparsing == false ?
+@@ -367,7 +365,7 @@ static input_thread_t *Create( vlc_object_t *p_parent, input_item_t *p_item,
+             p_item->i_preparse_depth = -1;
+     }
+     else
+-        p_input->obj.flags |= OBJECT_FLAGS_QUIET | OBJECT_FLAGS_NOINTERACT;
++        p_input->obj.flags |= OBJECT_FLAGS_NOINTERACT;
+ 
+     /* Make sure the interaction option is honored */
+     if( !var_InheritBool( p_input, "interact" ) )
+@@ -972,7 +970,6 @@ static void StartTitle( input_thread_t * p_input )
+         msg_Warn( p_input, "invalid stop-time ignored" );
+         priv->i_stop = 0;
+     }
+-    priv->b_fast_seek = var_GetBool( p_input, "input-fast-seek" );
+ }
+ 
+ static int SlaveCompare(const void *a, const void *b)
+@@ -1249,7 +1246,7 @@ static void LoadSlaves( input_thread_t *p_input )
+             free( psz_mrl );
+             /* Don't update item slaves for attachements */
+         }
+-        vlc_input_attachment_Delete( a );
++        vlc_input_attachment_Release( a );
+     }
+     free( pp_attachment );
+     if( i_attachment > 0 )
+@@ -1568,10 +1565,8 @@ do { \
+     if( priv->i_attachment > 0 )
+     {
+         for( int i = 0; i < priv->i_attachment; i++ )
+-            vlc_input_attachment_Delete( priv->attachment[i] );
++            vlc_input_attachment_Release( priv->attachment[i] );
+         TAB_CLEAN( priv->i_attachment, priv->attachment );
+-        free( priv->attachment_demux);
+-        priv->attachment_demux = NULL;
+     }
+ 
+     /* clean bookmarks */
+@@ -2031,7 +2026,7 @@ static bool Control( input_thread_t *p_input,
+             /* Reset the decoders states and clock sync (before calling the demuxer */
+             es_out_SetTime( input_priv(p_input)->p_es_out, -1 );
+             if( demux_Control( input_priv(p_input)->master->p_demux, DEMUX_SET_POSITION,
+-                               (double) f_pos, !input_priv(p_input)->b_fast_seek ) )
++                               (double) f_pos, !var_GetBool( p_input, "input-fast-seek" ) ) )
+             {
+                 msg_Err( p_input, "INPUT_CONTROL_SET_POSITION "
+                          "%2.1f%% failed", (double)(f_pos * 100.f) );
+@@ -2067,7 +2062,7 @@ static bool Control( input_thread_t *p_input,
+ 
+             i_ret = demux_Control( input_priv(p_input)->master->p_demux,
+                                    DEMUX_SET_TIME, i_time,
+-                                   !input_priv(p_input)->b_fast_seek );
++                                   !var_GetBool( p_input, "input-fast-seek" ) );
+             if( i_ret )
+             {
+                 int64_t i_length;
+@@ -2080,7 +2075,7 @@ static bool Control( input_thread_t *p_input,
+                     f_pos = VLC_CLIP(f_pos, 0.0, 1.0);
+                     i_ret = demux_Control( input_priv(p_input)->master->p_demux,
+                                             DEMUX_SET_POSITION, f_pos,
+-                                            !input_priv(p_input)->b_fast_seek );
++                                            !var_GetBool( p_input, "input-fast-seek" ) );
+                 }
+             }
+             if( i_ret )
+@@ -2854,17 +2849,6 @@ static input_source_t *InputSourceNew( input_thread_t *p_input,
+             in->b_title_demux = true;
+         }
+ 
+-        int i_attachment;
+-        input_attachment_t **attachment;
+-        if( !demux_Control( in->p_demux, DEMUX_GET_ATTACHMENTS,
+-                             &attachment, &i_attachment ) )
+-        {
+-            vlc_mutex_lock( &input_priv(p_input)->p_item->lock );
+-            AppendAttachment( &input_priv(p_input)->i_attachment, &input_priv(p_input)->attachment, &input_priv(p_input)->attachment_demux,
+-                              i_attachment, attachment, in->p_demux );
+-            vlc_mutex_unlock( &input_priv(p_input)->p_item->lock );
+-        }
+-
+         demux_Control( in->p_demux, DEMUX_GET_PTS_DELAY, &in->i_pts_delay );
+         if( in->i_pts_delay > INPUT_PTS_DELAY_MAX )
+             in->i_pts_delay = INPUT_PTS_DELAY_MAX;
+@@ -2872,6 +2856,16 @@ static input_source_t *InputSourceNew( input_thread_t *p_input,
+             in->i_pts_delay = 0;
+     }
+ 
++    int i_attachment;
++    input_attachment_t **attachment;
++    if( !demux_Control( in->p_demux, DEMUX_GET_ATTACHMENTS,
++                         &attachment, &i_attachment ) )
++    {
++        vlc_mutex_lock( &input_priv(p_input)->p_item->lock );
++        AppendAttachment( p_input, i_attachment, attachment );
++        vlc_mutex_unlock( &input_priv(p_input)->p_item->lock );
++    }
++
+     if( demux_Control( in->p_demux, DEMUX_GET_FPS, &in->f_fps ) )
+         in->f_fps = 0.f;
+ 
+@@ -2945,8 +2939,8 @@ static void InputSourceMeta( input_thread_t *p_input,
+         if( p_demux_meta->i_attachments > 0 )
+         {
+             vlc_mutex_lock( &input_priv(p_input)->p_item->lock );
+-            AppendAttachment( &input_priv(p_input)->i_attachment, &input_priv(p_input)->attachment, &input_priv(p_input)->attachment_demux,
+-                              p_demux_meta->i_attachments, p_demux_meta->attachments, p_demux);
++            AppendAttachment( p_input, p_demux_meta->i_attachments,
++                              p_demux_meta->attachments );
+             vlc_mutex_unlock( &input_priv(p_input)->p_item->lock );
+         }
+         module_unneed( p_demux, p_id3 );
+@@ -3068,39 +3062,39 @@ static void InputMetaUser( input_thread_t *p_input, vlc_meta_t *p_meta )
+     }
+ }
+ 
+-static void AppendAttachment( int *pi_attachment, input_attachment_t ***ppp_attachment,
+-                              const demux_t ***ppp_attachment_demux,
+-                              int i_new, input_attachment_t **pp_new, const demux_t *p_demux )
++static void AppendAttachment( input_thread_t *p_input, int i_new,
++                              input_attachment_t **pp_new )
+ {
+-    int i_attachment = *pi_attachment;
++    input_thread_private_t *priv = input_priv( p_input );
++    int i_attachment = priv->i_attachment;
+     int i;
+ 
+-    input_attachment_t **pp_att = realloc( *ppp_attachment,
++    if ( i_attachment + i_new == 0 )
++        /* nothing to do */
++        return;
++
++    input_attachment_t **pp_att = realloc( priv->attachment,
+                     sizeof(*pp_att) * ( i_attachment + i_new ) );
+     if( likely(pp_att) )
+     {
+-        *ppp_attachment = pp_att;
+-        const demux_t **pp_attdmx = realloc( *ppp_attachment_demux,
+-                        sizeof(*pp_attdmx) * ( i_attachment + i_new ) );
+-        if( likely(pp_attdmx) )
++        priv->attachment = pp_att;
++        for( i = 0; i < i_new; i++ )
+         {
+-            *ppp_attachment_demux = pp_attdmx;
+-
+-            for( i = 0; i < i_new; i++ )
+-            {
+-                pp_att[i_attachment] = pp_new[i];
+-                pp_attdmx[i_attachment++] = p_demux;
+-            }
+-            /* */
+-            *pi_attachment = i_attachment;
+-            free( pp_new );
+-            return;
++            pp_att[i_attachment++] = pp_new[i];
+         }
++        /* */
++        priv->i_attachment = i_attachment;
++        vlc_event_send( &priv->p_item->event_manager, &(vlc_event_t) {
++            .type = vlc_InputItemAttachmentsFound,
++            .u.input_item_attachments_found.attachments = pp_new,
++            .u.input_item_attachments_found.count = i_new } );
++        free( pp_new );
++        return;
+     }
+ 
+     /* on alloc errors */
+     for( i = 0; i < i_new; i++ )
+-        vlc_input_attachment_Delete( pp_new[i] );
++        vlc_input_attachment_Release( pp_new[i] );
+     free( pp_new );
+ }
+ 
+@@ -3124,26 +3118,26 @@ static void InputUpdateMeta( input_thread_t *p_input, demux_t *p_demux )
+     if( !demux_Control( p_demux, DEMUX_GET_ATTACHMENTS,
+                         &attachment, &i_attachment ) )
+     {
+-        vlc_mutex_lock( &input_priv(p_input)->p_item->lock );
+-        if( input_priv(p_input)->i_attachment > 0 )
++        input_thread_private_t *priv = input_priv(p_input);
++        vlc_mutex_lock( &priv->p_item->lock );
++        int nb_new = 0;
++        for ( int i = 0; i < i_attachment; ++i )
+         {
+-            int j = 0;
+-            for( int i = 0; i < input_priv(p_input)->i_attachment; i++ )
++            bool is_new = true;
++            for( int j = 0; j < priv->i_attachment; ++j )
+             {
+-                if( input_priv(p_input)->attachment_demux[i] == p_demux )
+-                    vlc_input_attachment_Delete( input_priv(p_input)->attachment[i] );
+-                else
++                if( priv->attachment[j] == attachment[i] )
+                 {
+-                    input_priv(p_input)->attachment[j] = input_priv(p_input)->attachment[i];
+-                    input_priv(p_input)->attachment_demux[j] = input_priv(p_input)->attachment_demux[i];
+-                    j++;
++                    vlc_input_attachment_Release( attachment[i] );
++                    is_new = false;
++                    break;
+                 }
+             }
+-            input_priv(p_input)->i_attachment = j;
++            if( is_new )
++                attachment[nb_new++] = attachment[i];
+         }
+-        AppendAttachment( &input_priv(p_input)->i_attachment, &input_priv(p_input)->attachment, &input_priv(p_input)->attachment_demux,
+-                          i_attachment, attachment, p_demux );
+-        vlc_mutex_unlock( &input_priv(p_input)->p_item->lock );
++        AppendAttachment( p_input, nb_new, attachment );
++        vlc_mutex_unlock( &priv->p_item->lock );
+     }
+ 
+     es_out_ControlSetMeta( input_priv(p_input)->p_es_out, p_meta );
+diff --git a/src/input/input_internal.h b/src/input/input_internal.h
+index c3f6ea114235dd11c4d95f6335a071ec7038f51e..818ee7e000099e354ce0308d9e327110944ce8b0 100644
+--- a/src/input/input_internal.h
++++ b/src/input/input_internal.h
+@@ -104,7 +104,6 @@ typedef struct input_thread_private_t
+     int64_t     i_start;    /* :start-time,0 by default */
+     int64_t     i_stop;     /* :stop-time, 0 if none */
+     int64_t     i_time;     /* Current time */
+-    bool        b_fast_seek;/* :input-fast-seek */
+ 
+     /* Output */
+     bool            b_out_pace_control; /* XXX Move it ot es_sout ? */
+@@ -130,7 +129,6 @@ typedef struct input_thread_private_t
+     /* Input attachment */
+     int i_attachment;
+     input_attachment_t **attachment;
+-    const demux_t **attachment_demux;
+ 
+     /* Main input properties */
+ 
+diff --git a/src/input/meta.c b/src/input/meta.c
+index 241b926079ff186952b18c3ff7dedab377ea6705..16ad4edb2de8cbd34c22ab0801b7fabe808577e1 100644
+--- a/src/input/meta.c
++++ b/src/input/meta.c
+@@ -226,7 +226,7 @@ void input_ExtractAttachmentAndCacheArt( input_thread_t *p_input,
+ 
+         if( !strcmp( a->psz_name, name ) )
+         {
+-            p_attachment = vlc_input_attachment_Duplicate( a );
++            p_attachment = vlc_input_attachment_Hold( a );
+             break;
+         }
+     }
+@@ -250,7 +250,7 @@ void input_ExtractAttachmentAndCacheArt( input_thread_t *p_input,
+ 
+     playlist_SaveArt( VLC_OBJECT(p_input), p_item,
+                       p_attachment->p_data, p_attachment->i_data, psz_type );
+-    vlc_input_attachment_Delete( p_attachment );
++    vlc_input_attachment_Release( p_attachment );
+ }
+ 
+ int input_item_WriteMeta( vlc_object_t *obj, input_item_t *p_item )
+diff --git a/src/input/stream.c b/src/input/stream.c
+index b94279b4316e127c2d0d4b0d146b524e62afff1c..6be87f85514f108fb3625039f1571989df483f39 100644
+--- a/src/input/stream.c
++++ b/src/input/stream.c
+@@ -168,7 +168,7 @@ stream_t *(vlc_stream_NewMRL)(vlc_object_t* parent, const char* mrl )
+  * \return A pointer to the allocated output string. You need to free this when you are done.
+  */
+ #define STREAM_PROBE_LINE 2048
+-#define STREAM_LINE_MAX (2048*100)
++#define STREAM_LINE_MAX (2048*2048)
+ char *vlc_stream_ReadLine( stream_t *s )
+ {
+     stream_priv_t *priv = (stream_priv_t *)s;
+diff --git a/src/libvlccore.sym b/src/libvlccore.sym
+index a15ba0d923bb140c62ee73478bf874924f626968..8ce2287e45961f076da433597fd25512318eb8ce 100644
+--- a/src/libvlccore.sym
++++ b/src/libvlccore.sym
+@@ -762,3 +762,6 @@ vlc_rd_get_names
+ vlc_rd_new
+ vlc_rd_release
+ vlc_rd_probe_add
++vlc_input_attachment_New
++vlc_input_attachment_Hold
++vlc_input_attachment_Release
+diff --git a/src/misc/keystore.c b/src/misc/keystore.c
+index a00281017489cc72889f03398b3f91ea1bb1dec7..7fad41e5585de133d61ea94e54ecc8a4a7283b26 100644
+--- a/src/misc/keystore.c
++++ b/src/misc/keystore.c
+@@ -27,6 +27,7 @@
+ #include <vlc_keystore.h>
+ #include <vlc_modules.h>
+ #include <vlc_url.h>
++#include <vlc_interrupt.h>
+ #include <libvlc.h>
+ 
+ #include <assert.h>
+@@ -442,14 +443,14 @@ vlc_credential_get(vlc_credential *p_credential, vlc_object_t *p_parent,
+         }
+ 
+         case GET_FROM_KEYSTORE:
+-            if (!psz_dialog_title || !psz_dialog_fmt)
+-                return false;
+-
+             if (p_credential->p_keystore == NULL)
+                 p_credential->p_keystore = vlc_keystore_create(p_parent);
+             if (p_credential->p_keystore != NULL)
+                 credential_find_keystore(p_credential, p_credential->p_keystore);
+ 
++            if (vlc_killed())
++                return false;
++
+             p_credential->i_get_order++;
+             break;
+ 
+diff --git a/src/network/tls.c b/src/network/tls.c
+index d464cb315f6026c5608b2b2f1a28b7ffe957a61e..08e71e53a8b87d6e00f2c8b413b15506897fc8c7 100644
+--- a/src/network/tls.c
++++ b/src/network/tls.c
+@@ -548,8 +548,11 @@ static ssize_t vlc_tls_ConnectWrite(vlc_tls_t *tls,
+             return -1;
+     }
+     else
+-    if (errno != EOPNOTSUPP)
++    if (errno != EOPNOTSUPP && errno != EPIPE)
++    { /* If MSG_FASTOPEN was defined but the kernel doesn't support fast open at
++        all, EPIPE will be returned instead of EOPNOTSUPP */
+         return -1;
++    }
+     /* Fast open not supported or disabled... fallback to normal mode */
+ #else
+     tls->writev = vlc_tls_SocketWrite;
+diff --git a/contrib/src/mpg123/opx-arm64-fpu.patch b/contrib/src/mpg123/opx-arm64-fpu.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..f8e91e0ad6da2d0695ca60a5c3049dc809bae77f
+--- /dev/null
++++ b/contrib/src/mpg123/opx-arm64-fpu.patch
+@@ -0,0 +1,11 @@
++--- a/ports/cmake/src/CMakeLists.txt
+++++ b/ports/cmake/src/CMakeLists.txt
++@@ -196,7 +196,7 @@
++ check_cpu_arch_arm32(ARCH_IS_ARM32)
++ check_cpu_arch_arm64(ARCH_IS_ARM64)
++ 
++-if(WIN32 OR (ARCH_IS_ARM64 AND APPLE))
+++if(WIN32 OR ARCH_IS_ARM64)
++     set(HAVE_FPU 1)
++ else()
++     cmake_host_system_information(RESULT HAVE_FPU QUERY HAS_FPU)
+diff --git a/contrib/src/sidplay2/opx-resid-alias-dependency.patch b/contrib/src/sidplay2/opx-resid-alias-dependency.patch
+new file mode 100644
+index 0000000000000000000000000000000000000000..14416fb82c54239efac2f43c9743c5c8a9354e2b
+--- /dev/null
++++ b/contrib/src/sidplay2/opx-resid-alias-dependency.patch
+@@ -0,0 +1,11 @@
++--- a/resid/Makefile.am
+++++ b/resid/Makefile.am
++@@ -10,7 +10,7 @@
++ noinst_LTLIBRARIES = libresidc.la
++ noinst_HEADERS = $(resid_headers)
++ 
++-all-local:
+++all-local: libresidc.la
++ 	ln -sf libresidc.la libresid.la
++ 
++ endif
+diff --git a/include/vlc/libvlc_picture.h b/include/vlc/libvlc_picture.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..770a13cc4035d05fa6bdf16f8ff76b6f4a955a3c
+--- /dev/null
++++ b/include/vlc/libvlc_picture.h
+@@ -0,0 +1,149 @@
++/*****************************************************************************
++ * libvlc_picture.h:  libvlc external API
++ *****************************************************************************
++ * Copyright (C) 2018 VLC authors and VideoLAN
++ *
++ * Authors: Hugo Beauzée-Luyssen <hugo@beauzee.fr>
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifndef VLC_LIBVLC_PICTURE_H
++#define VLC_LIBVLC_PICTURE_H 1
++
++# ifdef __cplusplus
++extern "C" {
++# endif
++
++typedef struct libvlc_picture_t libvlc_picture_t;
++typedef struct libvlc_picture_list_t libvlc_picture_list_t;
++
++typedef enum libvlc_picture_type_t
++{
++    libvlc_picture_Argb,
++    libvlc_picture_Png,
++    libvlc_picture_Jpg,
++} libvlc_picture_type_t;
++
++/**
++ * Increment the reference count of this picture.
++ *
++ * \see libvlc_picture_release()
++ * \param pic A picture object
++ */
++LIBVLC_API void
++libvlc_picture_retain( libvlc_picture_t* pic );
++
++/**
++ * Decrement the reference count of this picture.
++ * When the reference count reaches 0, the picture will be released.
++ * The picture must not be accessed after calling this function.
++ *
++ * \see libvlc_picture_retain
++ * \param pic A picture object
++ */
++LIBVLC_API void
++libvlc_picture_release( libvlc_picture_t* pic );
++
++/**
++ * Saves this picture to a file. The image format is the same as the one
++ * returned by \link libvlc_picture_type \endlink
++ *
++ * \param pic A picture object
++ * \param path The path to the generated file
++ * \return 0 in case of success, -1 otherwise
++ */
++LIBVLC_API int
++libvlc_picture_save( const libvlc_picture_t* pic, const char* path );
++
++/**
++ * Returns the image internal buffer, including potential padding.
++ * The libvlc_picture_t owns the returned buffer, which must not be modified nor
++ * freed.
++ *
++ * \param pic A picture object
++ * \param size A pointer to a size_t that will hold the size of the buffer [required]
++ * \return A pointer to the internal buffer.
++ */
++LIBVLC_API const unsigned char*
++libvlc_picture_get_buffer( const libvlc_picture_t* pic, size_t *size );
++
++/**
++ * Returns the picture type
++ *
++ * \param pic A picture object
++ * \see libvlc_picture_type_t
++ */
++LIBVLC_API libvlc_picture_type_t
++libvlc_picture_type( const libvlc_picture_t* pic );
++
++/**
++ * Returns the image stride, ie. the number of bytes per line.
++ * This can only be called on images of type libvlc_picture_Argb
++ *
++ * \param pic A picture object
++ */
++LIBVLC_API unsigned int
++libvlc_picture_get_stride( const libvlc_picture_t* pic );
++
++/**
++ * Returns the width of the image in pixels
++ *
++ * \param pic A picture object
++ */
++LIBVLC_API unsigned int
++libvlc_picture_get_width( const libvlc_picture_t* pic );
++
++/**
++ * Returns the height of the image in pixels
++ *
++ * \param pic A picture object
++ */
++LIBVLC_API unsigned int
++libvlc_picture_get_height( const libvlc_picture_t* pic );
++
++/**
++ * Returns the time at which this picture was generated, in milliseconds
++ * \param pic A picture object
++ */
++LIBVLC_API libvlc_time_t
++libvlc_picture_get_time( const libvlc_picture_t* pic );
++
++/**
++ * Returns the number of pictures in the list
++ */
++LIBVLC_API size_t libvlc_picture_list_count( const libvlc_picture_list_t* list );
++
++/**
++ * Returns the picture at the provided index.
++ *
++ * If the index is out of bound, the result is undefined.
++ */
++LIBVLC_API libvlc_picture_t* libvlc_picture_list_at( const libvlc_picture_list_t* list,
++                                                     size_t index );
++
++/**
++ * Destroys a picture list and releases the pictures it contains
++ * \param list The list to destroy
++ *
++ * Calling this function with a NULL list is safe and will return immediatly
++ */
++LIBVLC_API void libvlc_picture_list_destroy( libvlc_picture_list_t* list );
++
++# ifdef __cplusplus
++}
++# endif
++
++#endif // VLC_LIBVLC_PICTURE_H
+diff --git a/include/vlc_list.h b/include/vlc_list.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..9ace4d07cef2e629431a0b63eec301b9dc75c409
+--- /dev/null
++++ b/include/vlc_list.h
+@@ -0,0 +1,381 @@
++/******************************************************************************
++ * vlc_list.h
++ ******************************************************************************
++ * Copyright © 2018 Rémi Denis-Courmont
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifndef VLC_LIST_H
++# define VLC_LIST_H 1
++
++# include <stdalign.h>
++# include <stdbool.h>
++
++/**
++ * \defgroup list Linked lists
++ * \ingroup cext
++ * @{
++ * \file
++ * This provides convenience helpers for linked lists.
++ */
++
++/**
++ * Doubly-linked list node.
++ *
++ * This data structure provides a doubly-linked list node.
++ * It must be embedded in each member of a list as a node proper.
++ * It also serves as a list head in the object containing the list.
++ */
++struct vlc_list
++{
++    struct vlc_list *prev;
++    struct vlc_list *next;
++};
++
++/**
++ * Static initializer for a list head.
++ */
++#define VLC_LIST_INITIALIZER(h) { h, h }
++
++/**
++ * Initializes an empty list head.
++ */
++static inline void vlc_list_init(struct vlc_list *restrict head)
++{
++    head->prev = head;
++    head->next = head;
++}
++
++/**
++ * Inserts an element in a list.
++ *
++ * \param node Node pointer of the element to insert [OUT].
++ * \param prev Node pointer of the previous element.
++ * \param next Node pointer of the next element.
++ */
++static inline void vlc_list_add_between(struct vlc_list *restrict node,
++                                        struct vlc_list *prev,
++                                        struct vlc_list *next)
++{
++    node->prev = prev;
++    node->next = next;
++    prev->next = node;
++    next->prev = node;
++}
++
++/**
++ * Inserts an element after another.
++ *
++ * \param node Node pointer of the element to insert [OUT].
++ * \param prev Node pointer of the previous element.
++ */
++static inline void vlc_list_add_after(struct vlc_list *restrict node,
++                                      struct vlc_list *prev)
++{
++    vlc_list_add_between(node, prev, prev->next);
++}
++
++/**
++ * Inserts an element before another.
++ *
++ * \param node Node pointer of the element to insert [OUT].
++ * \param next Node pointer of the next element.
++ */
++static inline void vlc_list_add_before(struct vlc_list *restrict node,
++                                       struct vlc_list *next)
++{
++    vlc_list_add_between(node, next->prev, next);
++}
++
++/**
++ * Appends an element into a list.
++ *
++ * \param node Node pointer of the element to append to the list [OUT].
++ * \param head Head pointer of the list to append the element to.
++ */
++static inline void vlc_list_append(struct vlc_list *restrict node,
++                                   struct vlc_list *head)
++{
++    vlc_list_add_before(node, head);
++}
++
++/**
++ * Prepends an element into a list.
++ *
++ * \param node Node pointer of the element to prepend to the list [OUT].
++ * \param head Head pointer of the list to prepend the element to.
++ */
++static inline void vlc_list_prepend(struct vlc_list *restrict node,
++                                    struct vlc_list *head)
++{
++    vlc_list_add_after(node, head);
++}
++
++/**
++ * Removes an element from a list.
++ *
++ * \param node Node of the element to remove from a list.
++ * \warning The element must be inside a list.
++ * Otherwise the behaviour is undefined.
++ */
++static inline void vlc_list_remove(struct vlc_list *restrict node)
++{
++    struct vlc_list *prev = node->prev;
++    struct vlc_list *next = node->next;
++
++    prev->next = next;
++    next->prev = prev;
++}
++
++/**
++ * Replaces an element with another one.
++ *
++ * \param original Node pointer of the element to remove from the list [IN].
++ * \param substitute Node pointer of the replacement [OUT].
++ */
++static inline void vlc_list_replace(const struct vlc_list *original,
++                                    struct vlc_list *restrict substitute)
++{
++    vlc_list_add_between(substitute, original->prev, original->next);
++}
++
++/**
++ * Checks if a list is empty.
++ *
++ * \param head Head of the list to be checked [IN].
++ *
++ * \retval false The list is not empty.
++ * \retval true The list is empty.
++ *
++ * \note Obviously the list must have been initialized.
++ * Otherwise, the behaviour is undefined.
++ */
++static inline bool vlc_list_is_empty(const struct vlc_list *head)
++{
++    return head->next == head;
++}
++
++/**
++ * Checks if an element is first in a list.
++ *
++ * \param node List node of the element [IN].
++ * \param head Head of the list to be checked [IN].
++ *
++ * \retval false The element is not first (or is in another list).
++ * \retval true The element is first.
++ */
++static inline bool vlc_list_is_first(const struct vlc_list *node,
++                                     const struct vlc_list *head)
++{
++    return node->prev == head;
++}
++
++/**
++ * Checks if an element is last in a list.
++ *
++ * \param node List node of the element [IN].
++ * \param head Head of the list to be checked [IN].
++ *
++ * \retval false The element is not last (or is in another list).
++ * \retval true The element is last.
++ */
++static inline bool vlc_list_is_last(const struct vlc_list *node,
++                                    const struct vlc_list *head)
++{
++    return node->next == head;
++}
++
++/**
++ * List iterator.
++ */
++struct vlc_list_it
++{
++    const struct vlc_list *head;
++    struct vlc_list *current;
++    struct vlc_list *next;
++};
++
++static inline
++struct vlc_list_it vlc_list_it_start(const struct vlc_list *head)
++{
++    struct vlc_list *first = head->next;
++
++    struct vlc_list_it it = { head, first, first->next };
++    return it;
++}
++
++static inline
++struct vlc_list_it vlc_list_it_reverse_start(const struct vlc_list *head)
++{
++    struct vlc_list *first = head->prev;
++
++    return (struct vlc_list_it){ head, first, first->prev };
++}
++
++static inline bool vlc_list_it_continue(const struct vlc_list_it *restrict it)
++{
++    return it->current != it->head;
++}
++
++static inline void vlc_list_it_next(struct vlc_list_it *restrict it)
++{
++    struct vlc_list *next = it->next;
++
++    it->current = next;
++    it->next = next->next;
++}
++
++static inline void vlc_list_it_prev(struct vlc_list_it *restrict it)
++{
++    struct vlc_list *next = it->next;
++
++    it->current = next;
++    it->next = next->prev;
++}
++
++#define vlc_list_entry_aligned_size(p) \
++    ((sizeof (*(p)) + sizeof (max_align_t) - 1) / sizeof (max_align_t))
++
++#define vlc_list_entry_dummy(p) \
++    (0 ? (p) : ((void *)( \
++        &(max_align_t[vlc_list_entry_aligned_size(p)]){ (max_align_t){0} } \
++    )))
++
++#define vlc_list_offset_p(p, member) \
++    ((p) = vlc_list_entry_dummy(p), (char *)(&(p)->member) - (char *)(p))
++
++#define vlc_list_entry_p(node, p, member) \
++    (0 ? (p) : (void *)(((char *)(node)) - vlc_list_offset_p(p, member)))
++
++/**
++ * List iteration macro.
++ *
++ * This macro iterates over all elements (excluding the head) of a list,
++ * in order from the first to the last.
++ *
++ * For each iteration, it sets the cursor variable to the current element.
++ *
++ * \param pos Cursor pointer variable identifier.
++ * \param head Head pointer of the list to iterate [IN].
++ * \param member Identifier of the member of the data type
++ *               serving as list node.
++ * \note It it safe to delete the current item while iterating.
++ * It is however <b>not</b> safe to delete another item.
++ */
++#define vlc_list_foreach(pos, head, member) \
++    for (struct vlc_list_it vlc_list_it__##pos = vlc_list_it_start(head); \
++         vlc_list_it_continue(&(vlc_list_it__##pos)) \
++          && ((pos) = vlc_list_entry_p((vlc_list_it__##pos).current, \
++                                       pos, member), true); \
++         vlc_list_it_next(&(vlc_list_it__##pos)))
++
++/**
++ * List iteration macro.
++ *
++ * This macro iterates over all elements (excluding the head) of a list,
++ * in reversed order from the first to the last.
++ *
++ * For each iteration, it sets the cursor variable to the current element.
++ *
++ * \param pos Cursor pointer variable identifier.
++ * \param head Head pointer of the list to iterate [IN].
++ * \param member Identifier of the member of the data type
++ *               serving as list node.
++ * \note It it safe to delete the current item while iterating.
++ * It is however <b>not</b> safe to delete another item.
++ */
++#define vlc_list_reverse_foreach(pos, head, member) \
++    for (struct vlc_list_it vlc_list_it_##pos = vlc_list_it_reverse_start(head); \
++         vlc_list_it_continue(&(vlc_list_it_##pos)) \
++          && ((pos) = vlc_list_entry_p((vlc_list_it_##pos).current, \
++                                       pos, member), true); \
++         vlc_list_it_prev(&(vlc_list_it_##pos)))
++
++/**
++ * Converts a list node pointer to an element pointer.
++ *
++ * \param ptr list node pointer
++ * \param type list data element type name
++ * \param member list node member within the data element compound type
++ */
++#define vlc_list_entry(ptr, type, member) container_of(ptr, type, member)
++
++static inline void *vlc_list_first_or_null(const struct vlc_list *head,
++                                           size_t offset)
++{
++    if (vlc_list_is_empty(head))
++        return NULL;
++    return ((char *)(head->next)) - offset;
++}
++
++static inline void *vlc_list_last_or_null(const struct vlc_list *head,
++                                          size_t offset)
++{
++    if (vlc_list_is_empty(head))
++        return NULL;
++    return ((char *)(head->prev)) - offset;
++}
++
++static inline void *vlc_list_prev_or_null(const struct vlc_list *head,
++                                          struct vlc_list *node,
++                                          size_t offset)
++{
++    if (vlc_list_is_first(node, head))
++        return NULL;
++    return ((char *)(node->prev)) - offset;
++}
++
++static inline void *vlc_list_next_or_null(const struct vlc_list *head,
++                                          struct vlc_list *node,
++                                          size_t offset)
++{
++    if (vlc_list_is_last(node, head))
++        return NULL;
++    return ((char *)(node->next)) - offset;
++}
++
++/**
++ * Gets the first element.
++ *
++ * \param head Head of list whose last element to get [IN].
++ *
++ * \return the first entry in a list or NULL if empty.
++ */
++#define vlc_list_first_entry_or_null(head, type, member) \
++        ((type *)vlc_list_first_or_null(head, offsetof (type, member)))
++
++/**
++ * Gets the last element.
++ *
++ * \param head Head of list whose last element to get [IN].
++ *
++ * \return the last entry in a list or NULL if empty.
++ */
++#define vlc_list_last_entry_or_null(head, type, member) \
++        ((type *)vlc_list_last_or_null(head, offsetof (type, member)))
++
++#define vlc_list_prev_entry_or_null(head, entry, type, member) \
++        ((type *)vlc_list_prev_or_null(head, &(entry)->member, \
++                                       offsetof (type, member)))
++#define vlc_list_next_entry_or_null(head, entry, type, member) \
++        ((type *)vlc_list_next_or_null(head, &(entry)->member, \
++                                       offsetof (type, member)))
++
++/** \todo Merging lists, splitting lists. */
++
++/** @} */
++
++#endif /* VLC_LIST_H */
+diff --git a/lib/picture.c b/lib/picture.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..ff329324532242b10327ae5cd838bc47b023fce0
+--- /dev/null
++++ b/lib/picture.c
+@@ -0,0 +1,245 @@
++/*****************************************************************************
++ * picture.c:  libvlc API picture management
++ *****************************************************************************
++ * Copyright (C) 2018 VLC authors and VideoLAN
++ *
++ * Authors: Hugo Beauzée-Luyssen <hugo@beauzee.fr>
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifdef HAVE_CONFIG_H
++# include "config.h"
++#endif
++
++#include <vlc/libvlc.h>
++#include <vlc/libvlc_picture.h>
++
++#include <vlc_atomic.h>
++#include <vlc_picture.h>
++#include <vlc_block.h>
++#include <vlc_image.h>
++#include <vlc_input.h>
++#include <vlc_fs.h>
++#include <assert.h>
++
++#include "picture_internal.h"
++
++struct libvlc_picture_t
++{
++    atomic_uintptr_t refs;
++    libvlc_picture_type_t type;
++    block_t* converted;
++    video_format_t fmt;
++    libvlc_time_t time;
++    input_attachment_t* attachment;
++};
++
++struct libvlc_picture_list_t
++{
++    size_t count;
++    libvlc_picture_t* pictures[];
++};
++
++libvlc_picture_t* libvlc_picture_new( vlc_object_t* p_obj, picture_t* input,
++                                      libvlc_picture_type_t type,
++                                      unsigned int width, unsigned int height )
++{
++    libvlc_picture_t *pic = malloc( sizeof( *pic ) );
++    if ( unlikely( pic == NULL ) )
++        return NULL;
++    atomic_init(&pic->refs, 1);
++    pic->type = type;
++    pic->time = input->date / 1000;
++    pic->attachment = NULL;
++    vlc_fourcc_t format;
++    switch ( type )
++    {
++        case libvlc_picture_Argb:
++            format = VLC_CODEC_ARGB;
++            break;
++        case libvlc_picture_Jpg:
++            format = VLC_CODEC_JPEG;
++            break;
++        case libvlc_picture_Png:
++            format = VLC_CODEC_PNG;
++            break;
++        default:
++            vlc_assert_unreachable();
++    }
++    if ( picture_Export( p_obj, &pic->converted, &pic->fmt,
++                         input, format, width, height ) != VLC_SUCCESS )
++    {
++        free( pic );
++        return NULL;
++    }
++
++    return pic;
++}
++
++static void libvlc_picture_block_release( block_t* block )
++{
++    free( block );
++}
++
++static libvlc_picture_t* libvlc_picture_from_attachment( input_attachment_t* attachment )
++{
++    vlc_fourcc_t fcc = image_Mime2Fourcc( attachment->psz_mime );
++    if ( fcc != VLC_CODEC_PNG && fcc != VLC_CODEC_JPEG )
++        return NULL;
++    libvlc_picture_t *pic = malloc( sizeof( *pic ) );
++    if ( unlikely( pic == NULL ) )
++        return NULL;
++    pic->converted = malloc( sizeof( *pic->converted ) );
++    if ( unlikely( pic->converted == NULL ) )
++    {
++        free(pic);
++        return NULL;
++    }
++    atomic_init(&pic->refs, 1);
++    pic->attachment = vlc_input_attachment_Hold( attachment );
++    pic->time = VLC_TS_INVALID;
++    block_Init( pic->converted, attachment->p_data, attachment->i_data);
++    pic->converted->pf_release = libvlc_picture_block_release;
++    video_format_Init( &pic->fmt, fcc );
++    switch ( fcc )
++    {
++    case VLC_CODEC_PNG:
++        pic->type = libvlc_picture_Png;
++        break;
++    case VLC_CODEC_JPEG:
++        pic->type = libvlc_picture_Jpg;
++        break;
++    default:
++        vlc_assert_unreachable();
++    }
++
++    return pic;
++}
++
++void libvlc_picture_retain( libvlc_picture_t* pic )
++{
++    uintptr_t prev = atomic_fetch_add_explicit(&pic->refs, 1, memory_order_relaxed);
++    assert(prev);
++    VLC_UNUSED(prev);
++}
++
++void libvlc_picture_release( libvlc_picture_t* pic )
++{
++    uintptr_t prev = atomic_fetch_sub_explicit(&pic->refs, 1, memory_order_acq_rel);
++    assert(prev);
++
++    if (prev != 1)
++        return;
++    video_format_Clean( &pic->fmt );
++    if ( pic->converted )
++        block_Release( pic->converted );
++    if ( pic->attachment )
++        vlc_input_attachment_Release( pic->attachment );
++    free( pic );
++}
++
++int libvlc_picture_save( const libvlc_picture_t* pic, const char* path )
++{
++    FILE* file = vlc_fopen( path, "wb" );
++    if ( !file )
++        return -1;
++    size_t res = fwrite( pic->converted->p_buffer,
++                         pic->converted->i_buffer, 1, file );
++    fclose( file );
++    return res == 1 ? 0 : -1;
++}
++
++const unsigned char* libvlc_picture_get_buffer( const libvlc_picture_t* pic,
++                                                size_t *size )
++{
++    assert( size != NULL );
++    *size = pic->converted->i_buffer;
++    return pic->converted->p_buffer;
++}
++
++libvlc_picture_type_t libvlc_picture_type( const libvlc_picture_t* pic )
++{
++    return pic->type;
++}
++
++unsigned int libvlc_picture_get_stride( const libvlc_picture_t *pic )
++{
++    assert( pic->type == libvlc_picture_Argb );
++    return pic->fmt.i_width * pic->fmt.i_bits_per_pixel / 8;
++}
++
++unsigned int libvlc_picture_get_width( const libvlc_picture_t* pic )
++{
++    return pic->fmt.i_visible_width;
++}
++
++unsigned int libvlc_picture_get_height( const libvlc_picture_t* pic )
++{
++    return pic->fmt.i_visible_height;
++}
++
++libvlc_time_t libvlc_picture_get_time( const libvlc_picture_t* pic )
++{
++    return pic->time;
++}
++
++libvlc_picture_list_t* libvlc_picture_list_from_attachments( input_attachment_t** attachments,
++                                                             size_t nb_attachments )
++{
++    size_t size = 0;
++    libvlc_picture_list_t* list;
++    if ( mul_overflow( nb_attachments, sizeof( libvlc_picture_t* ), &size ) )
++        return NULL;
++    if ( add_overflow( size, sizeof( *list ), &size ) )
++        return NULL;
++
++    list = malloc( size );
++    if ( !list )
++        return NULL;
++    list->count = 0;
++    for ( size_t i = 0; i < nb_attachments; ++i )
++    {
++        input_attachment_t* a = attachments[i];
++        libvlc_picture_t *pic = libvlc_picture_from_attachment( a );
++        if( !pic )
++            continue;
++        list->pictures[list->count] = pic;
++        list->count++;
++    }
++    return list;
++}
++
++size_t libvlc_picture_list_count( const libvlc_picture_list_t* list )
++{
++    assert( list );
++    return list->count;
++}
++
++libvlc_picture_t* libvlc_picture_list_at( const libvlc_picture_list_t* list,
++                                          size_t index )
++{
++    assert( list );
++    return list->pictures[index];
++}
++
++void libvlc_picture_list_destroy( libvlc_picture_list_t* list )
++{
++    if ( !list )
++        return;
++    for ( size_t i = 0; i < list->count; ++i )
++        libvlc_picture_release( list->pictures[i] );
++    free( list );
++}
+diff --git a/lib/picture_internal.h b/lib/picture_internal.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..1724a8791dd1319f26d4f98dbb95961bb89c2ca0
+--- /dev/null
++++ b/lib/picture_internal.h
+@@ -0,0 +1,48 @@
++/*****************************************************************************
++ * picture_internal.h:  libvlc API picture management
++ *****************************************************************************
++ * Copyright (C) 1998-2018 VLC authors and VideoLAN
++ *
++ * Authors: Hugo Beauzée-Luyssen <hugo@beauzee.fr>
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifndef PICTURE_INTERNAL_H
++#define PICTURE_INTERNAL_H
++
++#include <vlc_picture.h>
++
++/**
++ * \brief libvlc_picture_new Wraps a libvlccore's picture_t to a libvlc_picture_t
++ * \param p_obj A vlc object
++ * \param p_input Input picture
++ * \param i_type Desired converted picture type
++ * \param i_width Converted picture width
++ * \param i_height Converted picture height
++ * \return An opaque libvlc_picture_t
++ *
++ * The picture refcount is left untouched by this function, but is converted to
++ * the required format and stored as a block_t
++ * The returned picture must be released through libvlc_picture_release
++ */
++libvlc_picture_t* libvlc_picture_new( vlc_object_t* p_obj, picture_t* p_pic,
++                                      libvlc_picture_type_t i_format,
++                                      unsigned int i_width, unsigned int i_height );
++
++libvlc_picture_list_t* libvlc_picture_list_from_attachments( input_attachment_t** attachments,
++                                                             size_t nb_attachments );
++
++#endif /* PICTURE_INTERNAL_H */
+diff --git a/modules/access/cache.c b/modules/access/cache.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..a50cd4206aa96a9330c8caa0f1ae97e3961da5a8
+--- /dev/null
++++ b/modules/access/cache.c
+@@ -0,0 +1,211 @@
++/*****************************************************************************
++ * cache.c: access cache helper
++ *****************************************************************************
++ * Copyright (C) 2022 VLC authors and VideoLAN
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifdef HAVE_CONFIG_H
++# include "config.h"
++#endif
++
++#include <vlc_common.h>
++#include <vlc_threads.h>
++
++#include "access/cache.h"
++
++#include <assert.h>
++
++#define VLC_ACCESS_CACHE_TTL 5000000LL
++#define VLC_ACCESS_CACHE_MAX_ENTRY 5
++
++void
++vlc_access_cache_entry_Delete(struct vlc_access_cache_entry *entry)
++{
++    free(entry->url);
++    free(entry->username);
++
++    free(entry);
++}
++
++struct vlc_access_cache_entry *
++vlc_access_cache_entry_New(void *context, const char *url, const char *username,
++                           void (*free_cb)(void *context))
++{
++    struct vlc_access_cache_entry *entry = malloc(sizeof(*entry));
++    if (unlikely(entry == NULL))
++        return NULL;
++
++    entry->url = strdup(url);
++    entry->username = username ? strdup(username) : NULL;
++    if (!entry->url || (entry->username == NULL) != (username == NULL))
++    {
++        free(entry->url);
++        free(entry);
++        return NULL;
++    }
++
++    entry->context = context;
++    entry->free_cb = free_cb;
++
++    return entry;
++}
++
++static void *
++vlc_access_cache_Thread(void *data)
++{
++    struct vlc_access_cache *cache = data;
++
++    vlc_mutex_lock(&cache->lock);
++    while (cache->running)
++    {
++        if (!vlc_list_is_empty(&cache->entries))
++        {
++            struct vlc_access_cache_entry *entry =
++                vlc_list_first_entry_or_null(&cache->entries,
++                                             struct vlc_access_cache_entry, node);
++
++            if (entry->timeout == 0 ||
++                vlc_cond_timedwait(&cache->cond, &cache->lock, entry->timeout) != 0)
++            {
++                vlc_list_remove(&entry->node);
++
++                vlc_mutex_unlock(&cache->lock);
++
++                entry->free_cb(entry->context);
++                vlc_access_cache_entry_Delete(entry);
++
++                vlc_mutex_lock(&cache->lock);
++            }
++        }
++        else
++            vlc_cond_wait(&cache->cond, &cache->lock);
++    }
++    vlc_mutex_unlock(&cache->lock);
++
++    return NULL;
++}
++
++static void
++vlc_access_cache_InitOnce(void *data)
++{
++    struct vlc_access_cache *cache = data;
++
++    if (cache->init)
++        return;
++    cache->init = true;
++
++    vlc_cond_init(&cache->cond);
++
++#ifdef VLC_ACCESS_CACHE_CAN_REGISTER
++
++    cache->running = true;
++    int ret = vlc_clone(&cache->thread, vlc_access_cache_Thread, cache,
++                        VLC_THREAD_PRIORITY_LOW);
++    if (ret != 0)
++        cache->running = false;
++#endif
++}
++
++void
++vlc_access_cache_Destroy(struct vlc_access_cache *cache)
++{
++    vlc_mutex_lock(&cache->lock);
++    if (cache->running)
++    {
++        cache->running = false;
++        vlc_cond_signal(&cache->cond);
++        vlc_mutex_unlock(&cache->lock);
++        vlc_join(cache->thread, NULL);
++    }
++    else
++        vlc_mutex_unlock(&cache->lock);
++
++    struct vlc_access_cache_entry *entry;
++    vlc_list_foreach(entry, &cache->entries, node)
++    {
++        entry->free_cb(entry->context);
++        vlc_access_cache_entry_Delete(entry);
++    }
++
++    vlc_mutex_destroy(&cache->lock);
++    vlc_cond_destroy(&cache->cond);
++}
++
++void
++vlc_access_cache_AddEntry(struct vlc_access_cache *cache,
++                          struct vlc_access_cache_entry *entry)
++{
++    vlc_mutex_lock(&cache->lock);
++
++    vlc_access_cache_InitOnce(cache);
++
++    if (!cache->running)
++    {
++        vlc_mutex_unlock(&cache->lock);
++        entry->free_cb(entry->context);
++        vlc_access_cache_entry_Delete(entry);
++        return;
++    }
++
++    struct vlc_access_cache_entry *it;
++    size_t count = 0;
++    vlc_list_foreach(it, &cache->entries, node)
++        count++;
++
++    if (count >= VLC_ACCESS_CACHE_MAX_ENTRY)
++    {
++        /* Too many entries, signal the thread that will delete the first one */
++        it = vlc_list_first_entry_or_null(&cache->entries,
++                                          struct vlc_access_cache_entry, node);
++        it->timeout = 0;
++    }
++
++    entry->timeout = mdate() + VLC_ACCESS_CACHE_TTL;
++    vlc_list_append(&entry->node, &cache->entries);
++
++    vlc_cond_signal(&cache->cond);
++    vlc_mutex_unlock(&cache->lock);
++}
++
++struct vlc_access_cache_entry *
++vlc_access_cache_GetEntry(struct vlc_access_cache *cache,
++                          const char *url, const char *username)
++{
++    vlc_mutex_lock(&cache->lock);
++
++    vlc_access_cache_InitOnce(cache);
++
++    struct vlc_access_cache_entry *it;
++
++    vlc_list_foreach(it, &cache->entries, node)
++    {
++
++        if (strcmp(url, it->url) == 0
++         && (username == NULL) == (it->username == NULL)
++         && (username != NULL ? strcmp(username, it->username) == 0 : true))
++        {
++            vlc_list_remove(&it->node);
++            vlc_cond_signal(&cache->cond);
++            vlc_mutex_unlock(&cache->lock);
++            return it;
++        }
++    }
++
++    vlc_mutex_unlock(&cache->lock);
++
++    return NULL;
++}
+diff --git a/modules/access/cache.h b/modules/access/cache.h
+new file mode 100644
+index 0000000000000000000000000000000000000000..4c1c136719e47b73a9025ac0a0d64180973604bd
+--- /dev/null
++++ b/modules/access/cache.h
+@@ -0,0 +1,135 @@
++/*****************************************************************************
++ * cache.h: access cache helper
++ *****************************************************************************
++ * Copyright (C) 2022 VLC authors and VideoLAN
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifdef HAVE_CONFIG_H
++# include "config.h"
++#endif
++
++#include <vlc_common.h>
++#include <vlc_list.h>
++
++struct vlc_access_cache_entry
++{
++    void *context;
++
++    char *url;
++    char *username;
++
++    mtime_t timeout;
++    void (*free_cb)(void *context);
++
++    struct vlc_list node;
++};
++
++struct vlc_access_cache
++{
++    bool init;
++    vlc_mutex_t lock;
++    vlc_cond_t cond;
++    vlc_thread_t thread;
++    bool running;
++
++    struct vlc_list entries;
++};
++
++#define VLC_ACCESS_CACHE_INITIALIZER(name) { \
++    .init = false, \
++    .lock = VLC_STATIC_MUTEX, \
++    .running = false, \
++    .entries = VLC_LIST_INITIALIZER(&name.entries), \
++}
++
++static inline char *
++vlc_access_cache_entry_CreateSmbUrl(const char *server, const char *share)
++{
++    char *url;
++    if (asprintf(&url, "smb://%s/%s", server, share) == -1)
++        return NULL;
++    return url;
++}
++
++struct vlc_access_cache_entry *
++vlc_access_cache_entry_New(void *context, const char *url, const char *username,
++                           void (*free_cb)(void *context));
++
++static inline struct vlc_access_cache_entry *
++vlc_access_cache_entry_NewSmb(void *context, const char *server,
++                              const char *share, const char *username,
++                              void (*free_cb)(void *context))
++{
++    char *url = vlc_access_cache_entry_CreateSmbUrl(server, share);
++    if (url == NULL)
++        return NULL;
++
++    struct vlc_access_cache_entry *entry =
++        vlc_access_cache_entry_New(context, url, username, free_cb);
++    free(url);
++    return entry;
++}
++
++/* Delete the cache entry without firing the free_cb */
++void
++vlc_access_cache_entry_Delete(struct vlc_access_cache_entry *entry);
++
++void
++vlc_access_cache_Destroy(struct vlc_access_cache *cache);
++
++void
++vlc_access_cache_AddEntry(struct vlc_access_cache *cache,
++                          struct vlc_access_cache_entry *entry);
++
++struct vlc_access_cache_entry *
++vlc_access_cache_GetEntry(struct vlc_access_cache *cache,
++                          const char *url, const char *username);
++
++static inline struct vlc_access_cache_entry *
++vlc_access_cache_GetSmbEntry(struct vlc_access_cache *cache,
++                             const char *server, const char *share,
++                             const char *username)
++{
++    char *url = vlc_access_cache_entry_CreateSmbUrl(server, share);
++    if (url == NULL)
++        return NULL;
++
++    struct vlc_access_cache_entry *entry =
++        vlc_access_cache_GetEntry(cache, url, username);
++    free(url);
++
++    return entry;
++}
++
++#ifdef __has_attribute
++  #if __has_attribute(destructor)
++    #define VLC_ACCESS_CACHE_CAN_REGISTER
++  #endif
++#endif
++
++#ifdef VLC_ACCESS_CACHE_CAN_REGISTER
++#define VLC_ACCESS_CACHE_REGISTER(name) \
++static struct vlc_access_cache name = VLC_ACCESS_CACHE_INITIALIZER(name); \
++__attribute__((destructor)) static void vlc_access_cache_destructor_##name(void) \
++{ \
++    vlc_access_cache_Destroy(&name); \
++}
++#else
++#define VLC_ACCESS_CACHE_REGISTER(name) \
++static struct vlc_access_cache name = VLC_ACCESS_CACHE_INITIALIZER(name);
++#warning "can't register access cache"
++#endif
+diff --git a/src/input/attachment.c b/src/input/attachment.c
+new file mode 100644
+index 0000000000000000000000000000000000000000..554f217a011ec385da49846a5d2297c4931f7550
+--- /dev/null
++++ b/src/input/attachment.c
+@@ -0,0 +1,96 @@
++/*****************************************************************************
++ * attachment.c: Input attachments
++ *****************************************************************************
++ * Copyright (C) 1999-2020 VLC authors and VideoLAN
++ *
++ * This program is free software; you can redistribute it and/or modify it
++ * under the terms of the GNU Lesser General Public License as published by
++ * the Free Software Foundation; either version 2.1 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
++ * GNU Lesser General Public License for more details.
++ *
++ * You should have received a copy of the GNU Lesser General Public License
++ * along with this program; if not, write to the Free Software Foundation,
++ * Inc., 51 Franklin Street, Fifth Floor, Boston MA 02110-1301, USA.
++ *****************************************************************************/
++
++#ifdef HAVE_CONFIG_H
++# include "config.h"
++#endif
++
++#include <vlc_common.h>
++#include <vlc_input.h>
++#include <vlc_atomic.h>
++#include <assert.h>
++
++struct input_attachment_priv
++{
++    input_attachment_t a;
++    atomic_uintptr_t refs;
++};
++
++static struct input_attachment_priv* input_attachment_priv( input_attachment_t* a )
++{
++    return container_of( a, struct input_attachment_priv, a );
++}
++
++void vlc_input_attachment_Release( input_attachment_t *a )
++{
++    if( !a )
++        return;
++
++    struct input_attachment_priv* p = input_attachment_priv( a );
++
++    uintptr_t prev = atomic_fetch_sub_explicit(&p->refs, 1, memory_order_acq_rel);
++    assert(prev);
++
++    if (prev != 1)
++        return;
++
++    free( a->p_data );
++    free( a->psz_description );
++    free( a->psz_mime );
++    free( a->psz_name );
++    free( p );
++}
++
++input_attachment_t *vlc_input_attachment_New( const char *psz_name,
++                                              const char *psz_mime,
++                                              const char *psz_description,
++                                              const void *p_data,
++                                              size_t i_data )
++{
++    struct input_attachment_priv *a = (struct input_attachment_priv *)malloc( sizeof (*a) );
++    if( unlikely(a == NULL) )
++        return NULL;
++
++    atomic_init(&a->refs, 1);
++    a->a.psz_name = strdup( psz_name ? psz_name : "" );
++    a->a.psz_mime = strdup( psz_mime ? psz_mime : "" );
++    a->a.psz_description = strdup( psz_description ? psz_description : "" );
++    a->a.i_data = i_data;
++    a->a.p_data = malloc( i_data );
++    if( i_data > 0 && likely(a->a.p_data != NULL) )
++        memcpy( a->a.p_data, p_data, i_data );
++
++    if( unlikely(a->a.psz_name == NULL || a->a.psz_mime == NULL
++              || a->a.psz_description == NULL || (i_data > 0 && a->a.p_data == NULL)) )
++    {
++        vlc_input_attachment_Release( &a->a );
++        return NULL;
++    }
++    return &a->a;
++}
++
++input_attachment_t *vlc_input_attachment_Hold( input_attachment_t *a )
++{
++    struct input_attachment_priv* p = input_attachment_priv( a );
++    uintptr_t prev = atomic_fetch_add_explicit(&p->refs, 1, memory_order_relaxed);
++    assert(prev);
++    VLC_UNUSED(prev);
++    return a;
++}

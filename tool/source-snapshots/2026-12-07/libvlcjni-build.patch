@@ -1,0 +1,99 @@
+diff --git a/buildsystem/compile-libvlc.sh b/buildsystem/compile-libvlc.sh
+index b67c1e6a0c4fee9466db9740d8d04e67474dd748..464dd4dba55e3c68fd673f16bc653a74ceefad61 100755
+--- a/buildsystem/compile-libvlc.sh
++++ b/buildsystem/compile-libvlc.sh
+@@ -115,21 +115,14 @@ fi
+ # try to detect NDK version
+ REL=$(grep -o '^Pkg.Revision.*[0-9]*.*' $ANDROID_NDK/source.properties |cut -d " " -f 3 | cut -d "." -f 1)
+ 
+-if [ "${HAVE_64}" = 1 ]; then
+-    if [ "$REL" != 27 ] && [ "$REL" != 28 ] && [ "$REL" != 29 ]; then
+-        echo "NDK v27-29 needed for 64-bit, got $REL, cf. https://developer.android.com/ndk/downloads/"
++# All supported ABIs use the same modern NDK and app minimum API.
++    if [ "$REL" -lt 27 ]; then
++        echo "NDK 27+ is required for all OpenPlayX ABIs" >&2
+         exit 1
+     fi
+-    ANDROID_API=21
+-else
+-    if [ "$REL" != 21 ]; then
+-        echo "NDK v21 needed for 32-bit, got $REL cf. https://developer.android.com/ndk/downloads/"
+-        exit 1
+-    fi
+-    ANDROID_API=17
+-fi
++    ANDROID_API=29
+ 
+-############
++    ############
+ # VLC PATH #
+ ############
+ LIBVLCJNI_SRC_DIR="$(cd "$(dirname "$0")"; pwd -P)/.."
+@@ -277,8 +270,8 @@ Cflags:" > $1/$(echo $2|tr 'A-Z' 'a-z').pc
+ avlc_pkgconfig()
+ {
+     # Enforce pkg-config files coming from VLC contribs
+-    PKG_CONFIG_PATH="$VLC_CONTRIB/lib/pkgconfig/" \
+-    PKG_CONFIG_LIBDIR="$VLC_CONTRIB/lib/pkgconfig/" \
++    PKG_CONFIG_PATH="$VLC_CONTRIB/lib/pkgconfig/:$OPX_FFMPEG_PKGCONFIG" \
++    PKG_CONFIG_LIBDIR="$VLC_CONTRIB/lib/pkgconfig/:$OPX_FFMPEG_PKGCONFIG" \
+     pkg-config "$@"
+ }
+ 
+@@ -325,7 +318,7 @@ VLC_CONTRIB_ARGS="\
+     --disable-vnc \
+     --enable-jpeg \
+     --enable-libplacebo \
+-    --enable-ad-clauses \
++    --disable-ffmpeg --disable-postproc --disable-x264 --disable-x262 \
+     --disable-srt \
+     --enable-vpx \
+     --disable-x265 \
+@@ -519,7 +512,7 @@ esac
+ 
+ export USE_FFMPEG=1
+ (cd $VLC_CONTRIB_DIR && ANDROID_ABI=${ANDROID_ABI} ANDROID_API=${ANDROID_API} \
+-    ../bootstrap --host=${TARGET_TUPLE} ${VLC_CONTRIB_ARGS})
++    ../bootstrap --build="$(sh "$VLC_SRC_DIR/autotools/config.guess")" --host=${TARGET_TUPLE} ${VLC_CONTRIB_ARGS})
+ avlc_checkfail "contribs: bootstrap failed"
+ 
+ if [ "$AVLC_USE_PREBUILT_CONTRIBS" -gt "0" ]; then
+@@ -570,7 +563,12 @@ else
+     fi
+ fi
+ 
+-# disable forced -lc++ in contribs
++# Remove stale archives from any previous non-shared FFmpeg build.
++    rm -f "$VLC_CONTRIB"/lib/libav*.a "$VLC_CONTRIB"/lib/libsw*.a
++    rm -f "$VLC_CONTRIB"/lib/pkgconfig/libav*.pc "$VLC_CONTRIB"/lib/pkgconfig/libsw*.pc
++    rm -rf "$VLC_CONTRIB"/include/libav* "$VLC_CONTRIB"/include/libsw*
++
++    # disable forced -lc++ in contribs
+ PC_FILES=$(find ${VLC_CONTRIB_OUT_DIR}/lib/pkgconfig -type f -name '*.pc')
+ for pcfile in ${PC_FILES}; do
+     sed -i.orig 's/ -lc++//' $pcfile
+@@ -619,10 +617,10 @@ if [ ! -e $VLC_BUILD_DIR/config.h -o "$AVLC_RELEASE" = 1 ]; then
+     RANLIB="${CROSS_TOOLS}ranlib" \
+     AR="${CROSS_TOOLS}ar" \
+     AS="${CROSS_TOOLS}as" \
+-    PKG_CONFIG_LIBDIR=$VLC_SRC_DIR/contrib/$TARGET_TUPLE/lib/pkgconfig \
+-    PKG_CONFIG_PATH=$VLC_SRC_DIR/contrib/$TARGET_TUPLE/lib/pkgconfig \
++    PKG_CONFIG_LIBDIR=$VLC_SRC_DIR/contrib/$TARGET_TUPLE/lib/pkgconfig:$OPX_FFMPEG_PKGCONFIG \
++    PKG_CONFIG_PATH=$VLC_SRC_DIR/contrib/$TARGET_TUPLE/lib/pkgconfig:$OPX_FFMPEG_PKGCONFIG \
+     PATH=../contrib/bin:$PATH \
+-    sh ../configure --host=$TARGET_TUPLE --build=x86_64-unknown-linux \
++    sh ../configure --host=$TARGET_TUPLE --build=$(sh "$VLC_SRC_DIR/autotools/config.guess") \
+         --with-contrib=${VLC_SRC_DIR}/contrib/${TARGET_TUPLE} \
+         --prefix=${VLC_BUILD_DIR}/install/ \
+         ${EXTRA_PARAMS} ${VLC_CONFIGURE_ARGS} ${VLC_CONFIGURE_DEBUG} \
+@@ -715,7 +713,9 @@ rm ${REDEFINED_VLC_MODULES_DIR}/syms
+ ###########################
+ 
+ VLC_MODULES=$(avlc_find_modules ${REDEFINED_VLC_MODULES_DIR})
+-VLC_CONTRIB_LDFLAGS=$(cd $VLC_CONTRIB/lib/pkgconfig; avlc_pkgconfig --libs $(ls *.pc  | sed -e 's/\.pc$//' | xargs))
++VLC_CONTRIB_LDFLAGS=$(cd $VLC_CONTRIB/lib/pkgconfig; avlc_pkgconfig --libs $(ls *.pc | grep -v "^protobuf.pc$" | sed -e 's/\.pc$//' | xargs))
++
++VLC_CONTRIB_LDFLAGS="$VLC_CONTRIB_LDFLAGS -L$OPX_FFMPEG_PREFIX/lib -lavcodec -lavformat -lavutil -lswscale -lswresample -lavfilter"
+ 
+ echo -e "ndk-build vlc"
+ 
