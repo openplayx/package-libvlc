@@ -26,7 +26,7 @@ done
 echo $$ > "$lock/pid"
 trap 'rm -rf "$lock"' EXIT
 out="$root/$platform/Frameworks"
-fingerprint="$( { cat "$root/tool/vlc-sources.env" "$root/tool/patch_vlckit.py" "$0" "$root/tool/verify_vlckit.py"; for p in "$root"/tool/patches/*.patch; do [ ! -f "$p" ] || cat "$p"; done; for t in $targets; do cat "$OPX_FFMPEG_PACKAGE/third_party/ffmpeg/$t/BUILD_FINGERPRINT"; done; } | shasum -a 256 | cut -d ' ' -f 1)"
+fingerprint="$( { cat "$root/tool/vlc-sources.env" "$0" "$root/tool/verify_vlckit.py"; for t in $targets; do cat "$OPX_FFMPEG_PACKAGE/third_party/ffmpeg/$t/BUILD_FINGERPRINT"; done; } | shasum -a 256 | cut -d ' ' -f 1)"
 if [ -f "$out/.fingerprint" ] && [ "$(cat "$out/.fingerprint")" = "$fingerprint" ] && [ -d "$out/$kit.xcframework" ]; then
   python3 "$root/tool/verify_vlckit.py" "$out/$kit.xcframework"
   exit 0
@@ -51,20 +51,7 @@ checkout() {
 }
 src="$root/third_party/vlckit"
 checkout "$VLCKIT_GIT_URL" "$VLCKIT_REVISION" "$src"
-checkout "$VLC_GIT_URL" "$VLC_REVISION" "$src/libvlc/vlc"
-# This is a managed source cache, never a developer checkout. Apply the whole
-# upstream series once: later patches can change earlier patches' context.
-patch_stamp="$src/libvlc/vlc/.opx-patches"
-patch_hash="$( { echo "$VLCKIT_REVISION $VLC_REVISION"; cat "$root"/tool/patches/*.patch 2>/dev/null || true; } | shasum -a 256 | cut -d ' ' -f 1)"
-if [ "$(cat "$patch_stamp" 2>/dev/null || true)" != "$patch_hash" ]; then
-  git -C "$src/libvlc/vlc" reset --hard "$VLC_REVISION"
-  git -C "$src/libvlc/vlc" clean -fd
-  for patch in "$src"/libvlc/patches/*.patch "$root"/tool/patches/*.patch; do
-    [ -f "$patch" ] || continue
-    git -C "$src/libvlc/vlc" apply "$patch"
-  done
-  printf '%s\n' "$patch_hash" > "$patch_stamp"
-fi
+checkout "$VLC_GIT_URL" "$APPLE_VLC_REVISION" "$src/libvlc/vlc"
 # VLC's legacy gas download URL is retired. Supply the pinned FFmpeg helper
 # directly; arm64 deinterlacing assembly still needs it with Apple's assembler.
 gas="$root/third_party/gas-preprocessor.pl"
@@ -75,7 +62,6 @@ mkdir -p "$src/libvlc/vlc/extras/tools/build/bin"
 cp "$gas" "$src/libvlc/vlc/extras/tools/build/bin/gas-preprocessor.pl"
 chmod +x "$src/libvlc/vlc/extras/tools/build/bin/gas-preprocessor.pl"
 opx_seed_vlc_contrib_tarballs "$src/libvlc/vlc/contrib/tarballs"
-python3 "$root/tool/patch_vlckit.py" "$src"
 # pkg-config may be supplied by Homebrew while autotools are built locally.
 # Its pkg.m4 must remain visible to contrib's autoreconf calls.
 pkg_config_bin="$(command -v pkg-config)"
@@ -98,7 +84,7 @@ rm -rf "$staging"
 mkdir -p "$staging"
 cp -R "$src/build/$kit.xcframework" "$staging/"
 python3 "$root/tool/verify_vlckit.py" --rewrite "$staging/$kit.xcframework"
-printf 'vlckit=%s\nvlc=%s\nplatform=%s\nffmpeg_package=%s\n' "$VLCKIT_REVISION" "$VLC_REVISION" "$platform" "$OPX_FFMPEG_PACKAGE" > "$staging/BUILDINFO"
+printf 'vlckit=%s\nvlc=%s\nplatform=%s\nffmpeg_package=%s\n' "$VLCKIT_REVISION" "$APPLE_VLC_REVISION" "$platform" "$OPX_FFMPEG_PACKAGE" > "$staging/BUILDINFO"
 cp "$src/COPYING" "$staging/COPYING.VLCKit"
 cp "$src/libvlc/vlc/COPYING" "$staging/COPYING.VLC"
 cp "$root/tool/vlc-sources.env" "$staging/SOURCES.env"

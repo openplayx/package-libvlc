@@ -1,2 +1,0 @@
-# Preserve upstream patch context byte-for-byte.
-*.patch -whitespace

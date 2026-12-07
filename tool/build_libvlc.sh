@@ -40,8 +40,6 @@ if [ "$(cat "$prefix/BUILD_FINGERPRINT" 2>/dev/null || true)" = "$fingerprint" ]
 fi
 src="${OPX_VLC_SOURCE_DIR:-$root/third_party/vlc-desktop/$target}"
 opx_checkout "$VLC_GIT_URL" "$VLC_REVISION" "$src"
-python3 "$root/tool/patch_vlc_contrib.py" "$src"
-python3 "$root/tool/patch_vlc_vmem.py" "$src"
 export PATH="$src/extras/tools/build/bin:$PATH"
 pkg_config_bin="$(command -v pkg-config)"
 export ACLOCAL_PATH="$(dirname "$(dirname "$pkg_config_bin")")/share/aclocal${ACLOCAL_PATH:+:$ACLOCAL_PATH}"
@@ -69,10 +67,9 @@ native_build=()
 (cd "$deps" && ../bootstrap "${native_build[@]}" --host="$host" --prefix="$contrib" "${contrib_args[@]}")
 printf 'PKG_CONFIG_PATH := %s\n' "$OPX_FFMPEG_PKGCONFIG" > "$deps/config.mak"
 if [[ "$target" = windows-* ]]; then
-  # The contrib prefix must come before MSYS2's in CMake searches
-  # (patch_vlc_contrib.py prefer_contrib_prefix), before any package builds.
+  # The contrib prefix must come before MSYS2's in CMake searches, before any package builds.
   make -C "$deps" toolchain.cmake > /dev/null
-  python3 "$root/tool/patch_vlc_contrib.py" "$src"
+  python3 "$root/tool/fix_windows_toolchain.py" "$src"
 fi
 # Check one dependency at a time, keeping parallel compilation inside each
 # package. The checker invalidates only changed recipes and their dependents.

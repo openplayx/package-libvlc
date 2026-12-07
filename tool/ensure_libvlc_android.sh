@@ -36,6 +36,7 @@ for abi in "${abis[@]}"; do
     if ! (cd "$jni" && env -i PATH="$PATH" HOME="$HOME" \
       ANDROID_NDK="$ANDROID_NDK_HOME" OPX_FFMPEG_PREFIX="$OPX_FFMPEG_PREFIX" \
       OPX_FFMPEG_PKGCONFIG="$OPX_FFMPEG_PKGCONFIG" OPX_BUILD_JOBS="$OPX_BUILD_JOBS" \
+      OPX_CPUFEATURES_DIR="$root/third_party/android-cpufeatures" \
       MAKEFLAGS="-j$OPX_BUILD_JOBS" \
       ACLOCAL_PATH="$(dirname "$(dirname "$pkg_config_bin")")/share/aclocal" \
       bash buildsystem/compile-libvlc.sh -a "$abi" --release --license g) > "$log" 2>&1; then
