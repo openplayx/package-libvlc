@@ -4,6 +4,7 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 source "$root/tool/vlc-sources.env"
+source "$root/tool/native_common.sh"
 platform="${1:?usage: ensure_vlckit_apple.sh macos|ios|tvos}"
 case "$platform" in
   macos) kit=VLCKit; args=(-x); targets='macos-arm64 macos-x86_64' ;;
@@ -35,6 +36,8 @@ checkout() {
   if [ ! -d "$dir/.git" ]; then
     git init "$dir"
     git -C "$dir" remote add origin "$url"
+  else
+    git -C "$dir" remote set-url origin "$url"
   fi
   if ! git -C "$dir" cat-file -e "$revision^{commit}" 2>/dev/null; then
     git -C "$dir" fetch --depth 1 origin "$revision"
@@ -47,8 +50,8 @@ checkout() {
   fi
 }
 src="$root/third_party/vlckit"
-checkout https://github.com/videolan/vlckit.git "$VLCKIT_REVISION" "$src"
-checkout https://github.com/videolan/vlc.git "$VLC_REVISION" "$src/libvlc/vlc"
+checkout "$VLCKIT_GIT_URL" "$VLCKIT_REVISION" "$src"
+checkout "$VLC_GIT_URL" "$VLC_REVISION" "$src/libvlc/vlc"
 # This is a managed source cache, never a developer checkout. Apply the whole
 # upstream series once: later patches can change earlier patches' context.
 patch_stamp="$src/libvlc/vlc/.opx-patches"
@@ -65,14 +68,13 @@ fi
 # VLC's legacy gas download URL is retired. Supply the pinned FFmpeg helper
 # directly; arm64 deinterlacing assembly still needs it with Apple's assembler.
 gas="$root/third_party/gas-preprocessor.pl"
-if [ ! -f "$gas" ] || [ "$(shasum -a 256 "$gas" | cut -d ' ' -f 1)" != "$GAS_PREPROCESSOR_SHA256" ]; then
-  curl -fsSL --retry 3 "https://raw.githubusercontent.com/FFmpeg/gas-preprocessor/$GAS_PREPROCESSOR_REVISION/gas-preprocessor.pl" -o "$gas.part"
-  [ "$(shasum -a 256 "$gas.part" | cut -d ' ' -f 1)" = "$GAS_PREPROCESSOR_SHA256" ] || { echo 'gas-preprocessor checksum mismatch' >&2; exit 1; }
-  mv "$gas.part" "$gas"
-fi
+opx_fetch_sha256 "gas-preprocessor.pl" "$GAS_PREPROCESSOR_SHA256" \
+  "https://raw.githubusercontent.com/FFmpeg/gas-preprocessor/$GAS_PREPROCESSOR_REVISION/gas-preprocessor.pl" \
+  "$gas"
 mkdir -p "$src/libvlc/vlc/extras/tools/build/bin"
 cp "$gas" "$src/libvlc/vlc/extras/tools/build/bin/gas-preprocessor.pl"
 chmod +x "$src/libvlc/vlc/extras/tools/build/bin/gas-preprocessor.pl"
+opx_seed_vlc_contrib_tarballs "$src/libvlc/vlc/contrib/tarballs"
 python3 "$root/tool/patch_vlckit.py" "$src"
 # pkg-config may be supplied by Homebrew while autotools are built locally.
 # Its pkg.m4 must remain visible to contrib's autoreconf calls.

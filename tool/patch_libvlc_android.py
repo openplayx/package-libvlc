@@ -22,15 +22,29 @@ CPU_FEATURES_SHA256 = {
 
 def ensure_cpu_features(directory, opener=None):
     opener = opener or urllib.request.urlopen
+    mirror = os.environ.get('OPX_SOURCE_MIRROR', '').rstrip('/')
+    mirror_only = os.environ.get('OPX_SOURCE_MIRROR_ONLY') == '1'
     directory.mkdir(parents=True, exist_ok=True)
     for name, expected in CPU_FEATURES_SHA256.items():
         dest = directory / name
         if dest.is_file() and hashlib.sha256(dest.read_bytes()).hexdigest() == expected:
             continue
-        url = (f'https://android.googlesource.com/platform/ndk/+/{CPU_FEATURES_REVISION}/'
-               f'sources/android/cpufeatures/{name}?format=TEXT')
-        with opener(url, timeout=30) as response:
-            data = base64.b64decode(b''.join(response.read().split()), validate=True)
+        data = None
+        if mirror:
+            mirror_url = f'{mirror}/sha256/{expected}/{name}'
+            try:
+                with opener(mirror_url, timeout=30) as response:
+                    data = response.read()
+            except Exception:
+                if mirror_only:
+                    raise RuntimeError(f'Source mirror miss (OPX_SOURCE_MIRROR_ONLY=1): {mirror_url}')
+        if data is None:
+            if mirror_only:
+                raise RuntimeError('OPX_SOURCE_MIRROR is required when OPX_SOURCE_MIRROR_ONLY=1')
+            url = (f'https://android.googlesource.com/platform/ndk/+/{CPU_FEATURES_REVISION}/'
+                   f'sources/android/cpufeatures/{name}?format=TEXT')
+            with opener(url, timeout=30) as response:
+                data = base64.b64decode(b''.join(response.read().split()), validate=True)
         if hashlib.sha256(data).hexdigest() != expected:
             raise RuntimeError(f'AOSP cpu-features checksum mismatch: {name}')
         with tempfile.NamedTemporaryFile(dir=directory, delete=False) as stream:

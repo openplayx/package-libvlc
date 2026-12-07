@@ -19,6 +19,7 @@ if [ "${OPX_NATIVE_SDK_ONLY:-0}" = 1 ]; then
   opx_sdk_only "$root/third_party/libvlcjni/libvlc/src/org/videolan/libvlc/LibVLC.java" "$root/third_party/libvlcjni/libvlc/assets/lua" "$root/third_party/libvlcjni/libvlc/res"
 fi
 bash "$root/tool/prepare_libvlc_android.sh"
+opx_seed_vlc_contrib_tarballs "$root/third_party/libvlcjni/vlc/contrib/tarballs"
 for abi in "${abis[@]}"; do
   case "$abi" in arm64-v8a|armeabi-v7a|x86_64) ;; *) echo "Unsupported ABI: $abi" >&2; exit 1 ;; esac
   target="android-$abi"

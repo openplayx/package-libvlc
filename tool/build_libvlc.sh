@@ -39,7 +39,7 @@ if [ "$(cat "$prefix/BUILD_FINGERPRINT" 2>/dev/null || true)" = "$fingerprint" ]
   exit 0
 fi
 src="${OPX_VLC_SOURCE_DIR:-$root/third_party/vlc-desktop/$target}"
-opx_checkout https://github.com/videolan/vlc.git "$VLC_REVISION" "$src"
+opx_checkout "$VLC_GIT_URL" "$VLC_REVISION" "$src"
 python3 "$root/tool/patch_vlc_contrib.py" "$src"
 python3 "$root/tool/patch_vlc_vmem.py" "$src"
 export PATH="$src/extras/tools/build/bin:$PATH"
@@ -81,6 +81,7 @@ dependency_args=(--directory "$deps" --report "${OPX_VLC_DEPENDENCY_REPORT:-$roo
 if [ -n "${OPX_VLC_SOURCE_CACHE_KEY:-}" ]; then
   dependency_args+=(--cache-key "$OPX_VLC_SOURCE_CACHE_KEY")
 fi
+opx_seed_vlc_contrib_tarballs "$src/contrib/tarballs"
 python3 -X utf8 -I "$root/tool/check_vlc_contrib.py" "${dependency_args[@]}"
 # Never retain a previous contrib build's static FFmpeg or headers.
 rm -f "$contrib"/lib/libav*.a "$contrib"/lib/libsw*.a
