@@ -133,7 +133,16 @@ class PlayerStats {
     this.lostPictures = 0,
     this.playedAudioBuffers = 0,
     this.lostAudioBuffers = 0,
+    this.hardwareDecoding,
+    this.hardwareDecoder,
   });
+
+  /// Actual active video decoding mode; null when unavailable or no video.
+  /// This must not be inferred from the requested hardware acceleration setting.
+  final bool? hardwareDecoding;
+
+  /// Active hardware API, e.g. `videotoolbox-copy`; null for software/unknown.
+  final String? hardwareDecoder;
   final double inputKbps, demuxKbps;
   final int readBytes,
       decodedVideo,
