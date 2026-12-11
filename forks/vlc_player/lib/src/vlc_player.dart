@@ -225,7 +225,7 @@ class _VlcPlayerState extends State<VlcPlayer> {
       height: size.height,
       child: texture,
     );
-    return Center(
+    return SizedBox.expand(
       child: FittedBox(
         fit: switch (widget.fit) {
           VlcVideoFit.contain => BoxFit.contain,
