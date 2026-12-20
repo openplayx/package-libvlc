@@ -101,6 +101,7 @@ VlcPlayerCore::VlcPlayerCore(std::vector<std::string> options,
     instance_ =
         std::make_unique<VLC::Instance>(static_cast<int>(argv.size()),
                                         argv.data());
+    libvlc_log_set(instance_->get(), &VlcPlayerCore::OnLog, this);
     player_ = std::make_unique<VLC::MediaPlayer>(*instance_);
   } catch (const std::exception& error) {
     init_error_ = error.what();
@@ -117,6 +118,44 @@ VlcPlayerCore::VlcPlayerCore(std::vector<std::string> options,
         return SetupFormat(chroma, width, height, pitches, lines);
       },
       []() {});
+}
+
+// VLC only reports the decoder it picked in its log. This runs on VLC's own
+// threads for every message, so the format is checked before formatting.
+void VlcPlayerCore::OnLog(void* data,
+                          int /*level*/,
+                          const libvlc_log_t* /*context*/,
+                          const char* format,
+                          va_list args) {
+  if (data == nullptr || format == nullptr) {
+    return;
+  }
+  const bool module = std::strstr(format, "using %s module \"%s\"") != nullptr;
+  if (!module &&
+      std::strstr(format, "Using %s for hardware decoding") == nullptr) {
+    return;
+  }
+  char buffer[256];
+  if (std::vsnprintf(buffer, sizeof(buffer), format, args) < 0) {
+    return;
+  }
+  const std::string message(buffer);
+  const std::string start =
+      module ? "using video decoder module \"" : "Using ";
+  const std::string end = module ? "\"" : " for hardware decoding";
+  const auto from = message.find(start);
+  if (from == std::string::npos) {
+    return;  // Another kind of module, such as an audio decoder.
+  }
+  const auto begin = from + start.size();
+  const auto to = message.find(end, begin);
+  if (to == std::string::npos) {
+    return;
+  }
+  auto* self = static_cast<VlcPlayerCore*>(data);
+  std::lock_guard<std::mutex> lock(self->decoder_mutex_);
+  (module ? self->video_decoder_ : self->hardware_decoder_) =
+      message.substr(begin, to - begin);
 }
 
 VlcPlayerCore::~VlcPlayerCore() {
@@ -156,6 +195,11 @@ std::string VlcPlayerCore::SetSource(const std::string& uri,
       std::ostringstream option;
       option << ":start-time=" << (static_cast<double>(start_position) / 1000);
       media.addOption(option.str());
+    }
+    {
+      std::lock_guard<std::mutex> lock(decoder_mutex_);
+      video_decoder_.clear();
+      hardware_decoder_.clear();
     }
     player_->setMedia(media);
   } catch (const std::exception&) {
@@ -415,6 +459,11 @@ VlcMediaStats VlcPlayerCore::GetMediaStats() {
   }
 
   result.available = true;
+  {
+    std::lock_guard<std::mutex> lock(decoder_mutex_);
+    result.video_decoder = video_decoder_;
+    result.hardware_decoder = hardware_decoder_;
+  }
   result.read_bytes = stats.i_read_bytes;
   result.input_bitrate = stats.f_input_bitrate;
   result.demux_read_bytes = stats.i_demux_read_bytes;
@@ -514,6 +563,10 @@ void VlcPlayerCore::Dispose() {
     player_.reset();
   }
   on_frame_available_ = nullptr;
+  if (instance_ != nullptr) {
+    // Waits for running callbacks, which use this object.
+    libvlc_log_unset(instance_->get());
+  }
   instance_.reset();
 }
 

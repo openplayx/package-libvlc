@@ -2,6 +2,7 @@
 #define VLC_PLAYER_NATIVE_VLC_PLAYER_CORE_H_
 
 #include <atomic>
+#include <cstdarg>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -82,6 +83,11 @@ class VlcPlayerCore {
   void Display(void* picture);
   void ResizeVideoBuffer(uint32_t width, uint32_t height, uint32_t pitch);
   std::string ActiveError() const;
+  static void OnLog(void* data,
+                    int level,
+                    const libvlc_log_t* context,
+                    const char* format,
+                    va_list args);
 
   static std::string StateName(libvlc_state_t state);
   static bool IsReadyState(const std::string& state);
@@ -107,6 +113,10 @@ class VlcPlayerCore {
   uint32_t video_pitch_ = 0;
   uint64_t render_generation_ = 0;
   uint64_t texture_generation_ = 0;
+
+  mutable std::mutex decoder_mutex_;
+  std::string video_decoder_;
+  std::string hardware_decoder_;
 
   mutable std::mutex state_mutex_;
   int volume_ = 100;

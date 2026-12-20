@@ -110,6 +110,10 @@ FlValue* MediaStats(const vlc_player::VlcMediaStats& stats) {
   FlValue* result = fl_value_new_map();
   fl_value_set_string_take(result, "available",
                            fl_value_new_bool(stats.available));
+  fl_value_set_string_take(result, "videoDecoder",
+                           fl_value_new_string(stats.video_decoder.c_str()));
+  fl_value_set_string_take(result, "hardwareDecoder",
+                           fl_value_new_string(stats.hardware_decoder.c_str()));
   fl_value_set_string_take(result, "readBytes",
                            fl_value_new_int(stats.read_bytes));
   fl_value_set_string_take(result, "inputBitrate",

@@ -255,6 +255,9 @@ EncodableMap MediaInfo(const VlcMediaInfo &info) {
 EncodableMap MediaStats(const VlcMediaStats &stats) {
   EncodableMap result;
   result[EncodableValue("available")] = EncodableValue(stats.available);
+  result[EncodableValue("videoDecoder")] = EncodableValue(stats.video_decoder);
+  result[EncodableValue("hardwareDecoder")] =
+      EncodableValue(stats.hardware_decoder);
   result[EncodableValue("readBytes")] = EncodableValue(stats.read_bytes);
   result[EncodableValue("inputBitrate")] = EncodableValue(stats.input_bitrate);
   result[EncodableValue("demuxReadBytes")] =

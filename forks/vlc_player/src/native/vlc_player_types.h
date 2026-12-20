@@ -36,6 +36,10 @@ struct VlcMediaInfo {
 
 struct VlcMediaStats {
   bool available = false;
+  // Decoder module VLC loaded for the video and the acceleration used inside
+  // its FFmpeg module; empty when unknown or none.
+  std::string video_decoder;
+  std::string hardware_decoder;
   int64_t read_bytes = 0;
   double input_bitrate = 0.0;
   int64_t demux_read_bytes = 0;

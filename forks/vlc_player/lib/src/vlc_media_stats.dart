@@ -7,6 +7,8 @@ class VlcMediaStats {
   /// Creates media statistics.
   const VlcMediaStats({
     this.isAvailable = false,
+    this.videoDecoder,
+    this.hardwareDecoder,
     this.readBytes = 0,
     this.inputBitrate = 0,
     this.demuxReadBytes = 0,
@@ -28,6 +30,8 @@ class VlcMediaStats {
   factory VlcMediaStats.fromMap(Map<Object?, Object?> map) {
     return VlcMediaStats(
       isAvailable: _boolValue(map['available']),
+      videoDecoder: map['videoDecoder'] as String?,
+      hardwareDecoder: map['hardwareDecoder'] as String?,
       readBytes: _intValue(map['readBytes']),
       inputBitrate: _doubleValue(map['inputBitrate']),
       demuxReadBytes: _intValue(map['demuxReadBytes']),
@@ -48,6 +52,12 @@ class VlcMediaStats {
 
   /// Whether VLC reported that media statistics are available.
   final bool isAvailable;
+
+  /// Video decoder module VLC loaded, e.g. `avcodec`; null when unknown.
+  final String? videoDecoder;
+
+  /// Acceleration used inside the `avcodec` module; null when none.
+  final String? hardwareDecoder;
 
   /// Bytes read by the current input module.
   final int readBytes;

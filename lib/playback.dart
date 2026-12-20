@@ -135,6 +135,7 @@ class PlayerStats {
     this.lostAudioBuffers = 0,
     this.hardwareDecoding,
     this.hardwareDecoder,
+    this.softwareDecodingReason,
   });
 
   /// Actual active video decoding mode; null when unavailable or no video.
@@ -143,6 +144,10 @@ class PlayerStats {
 
   /// Active hardware API, e.g. `videotoolbox-copy`; null for software/unknown.
   final String? hardwareDecoder;
+
+  /// Why the video is decoded in software, as a fixed label such as
+  /// `codec_not_allowed`; null for hardware decoding or when not known.
+  final String? softwareDecodingReason;
   final double inputKbps, demuxKbps;
   final int readBytes,
       decodedVideo,
@@ -217,6 +222,24 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
   /// platforms put the existing player window/activity into PiP instead.
   bool get supportsPictureInPictureOutput => false;
   Future<int?> pictureInPictureHandle() async => null;
+}
+
+/// Decoding mode and hardware API from the video decoder [module] libVLC
+/// loaded and, for its FFmpeg module, the [acceleration] that module uses.
+/// Unknown (null) where the platform's libVLC binding has no log access.
+@visibleForTesting
+(bool?, String?) vlcDecoding(String? module, String? acceleration) {
+  if (module == null || module.isEmpty) return (null, null);
+  final name = RegExp(
+    'videotoolbox|mediacodec|nvdec|omxil|mmal',
+  ).stringMatch(module.toLowerCase());
+  if (name != null) return (true, name);
+  if (acceleration == null || acceleration.isEmpty) return (false, null);
+  final api = acceleration.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
+  return (
+    true,
+    RegExp('vaapi|vdpau|d3d11|dxva|d3d9|nvdec').stringMatch(api) ?? 'other',
+  );
 }
 
 class LibVlcBackend extends PlayerBackend {
@@ -603,9 +626,15 @@ class LibVlcBackend extends PlayerBackend {
   Future<PlayerStats?> getStats() async {
     final stats = await _controller.getMediaStats();
     if (!stats.isAvailable) return null;
+    final (hardware, decoder) = vlcDecoding(
+      stats.videoDecoder,
+      stats.hardwareDecoder,
+    );
     // libVLC reports bitrates in bytes per microsecond × 1000 (as VLC's own
     // statistics panel does): × 8000 gives kbit/s.
     return PlayerStats(
+      hardwareDecoding: hardware,
+      hardwareDecoder: decoder,
       inputKbps: stats.inputBitrate * 8000,
       demuxKbps: stats.demuxBitrate * 8000,
       readBytes: stats.readBytes,
