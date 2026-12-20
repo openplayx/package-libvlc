@@ -146,7 +146,8 @@ if [[ "$target" = windows-* ]]; then
   cp "$("$mingw_cc" -print-file-name=libstdc++.a)" "$runtime/libstdc++.a"
   runtime_flag="$runtime"
   command -v cygpath >/dev/null 2>&1 && runtime_flag="$(cygpath -m "$runtime")"
-  export LDFLAGS="-L$runtime_flag -static-libgcc -static-libstdc++"
+  # The debug ID lets crash reports match each module to its embedded DWARF.
+  export LDFLAGS="-L$runtime_flag -static-libgcc -static-libstdc++ -Wl,--build-id"
   export LIBS="${LIBS:+$LIBS }-lsynchronization"
   flags+=(--disable-macosx --disable-sdl-image)
 fi
