@@ -20,7 +20,7 @@ There is no fallback to precompiled AARs, downloaded VLC runtimes or system VLC.
 ## Apple native builds
 
 Check out `ffmpeg-package` beside this package (or set `OPX_FFMPEG_PACKAGE`).
-At `pod install`, `tool/ensure_vlckit_apple.sh macos|ios|tvos` builds FFmpeg and
+At `pod install`, `tool/build_vlckit_apple.sh macos|ios|tvos` builds FFmpeg and
 VLCKit into `<platform>/Frameworks/*.xcframework`. Requires Xcode, Git, Python 3,
 make, CMake, pkg-config and network access. VLC's tools recipe builds missing
 tools into the local cache. The first build takes time; subsequent builds check
@@ -34,7 +34,7 @@ checks every slice's dependencies and rejects defined static FFmpeg symbols.
 Logs: `build/vlckit-<platform>.log`; source cache: `third_party/`.
 
 ```sh
-bash tool/ensure_vlckit_apple.sh macos
+bash tool/build_vlckit_apple.sh macos
 python3 tool/verify_vlckit.py macos/Frameworks/VLCKit.xcframework
 ```
 

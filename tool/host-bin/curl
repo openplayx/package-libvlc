@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# curl for VLC's download rules, put first on PATH by build_vlckit_apple.sh.
+# The curl 8.14.1 shipped with macOS exits 0 on an HTTP error when --fail and
+# --retry are combined, so "VideoLAN || upstream" never tries upstream. This
+# takes --retry out of the arguments, repeats the call itself and returns
+# curl's real exit code.
+set -u
+self_dir="$(cd "$(dirname "$0")" && pwd -P)"
+real=
+IFS=: read -r -a dirs <<< "$PATH"
+for dir in "${dirs[@]}"; do
+  [ -n "$dir" ] && [ -x "$dir/curl" ] && [ ! -d "$dir/curl" ] || continue
+  [ "$(cd "$dir" && pwd -P)" != "$self_dir" ] || continue
+  real="$dir/curl"
+  break
+done
+[ -n "$real" ] || { echo "curl: not found behind $self_dir" >&2; exit 127; }
+
+retries=0
+args=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --) args+=("$@"); break ;;
+    --retry) retries="${2:?--retry needs a number}"; shift 2 ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+attempt=0
+while :; do
+  "$real" ${args[@]+"${args[@]}"} && exit 0
+  code=$?
+  [ "$attempt" -lt "$retries" ] || exit "$code"
+  attempt=$((attempt + 1))
+  sleep "$attempt"
+done

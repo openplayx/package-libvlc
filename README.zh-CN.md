@@ -17,7 +17,7 @@ Android / Linux / Windows 同样从固定源码构建 libVLC，链接 package-ff
 ## Apple 原生构建
 
 同级目录需要 `ffmpeg-package`（可用 `OPX_FFMPEG_PACKAGE` 指定其他路径）。
-`pod install` 自动执行 `tool/ensure_vlckit_apple.sh macos|ios|tvos`，先构建 FFmpeg，
+`pod install` 自动执行 `tool/build_vlckit_apple.sh macos|ios|tvos`，先构建 FFmpeg，
 再构建 VLCKit，并生成 `<platform>/Frameworks/*.xcframework`。需要 Xcode、Git、Python 3、
 make、CMake、pkg-config 和网络；缺失的上游构建工具由 VLC 的 tools 配方安装到构建缓存。
 首次构建较慢，后续用源码版本、构建配方和 FFmpeg 指纹判断是否需要重新构建。
@@ -29,7 +29,7 @@ make、CMake、pkg-config 和网络；缺失的上游构建工具由 VLC 的 too
 构建日志位于 `build/vlckit-<platform>.log`，源码缓存位于 `third_party/`。
 
 ```sh
-bash tool/ensure_vlckit_apple.sh macos
+bash tool/build_vlckit_apple.sh macos
 python3 tool/verify_vlckit.py macos/Frameworks/VLCKit.xcframework
 ```
 

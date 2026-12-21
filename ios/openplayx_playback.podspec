@@ -1,6 +1,6 @@
 # The native VLC engine shares package-ffmpeg's FFmpeg frameworks.
 root = File.expand_path('..', File.realpath(__dir__))
-system('bash', File.join(root, 'tool', 'ensure_vlckit_apple.sh'), 'ios') ||
+system('bash', File.join(root, 'tool', 'build_vlckit_apple.sh'), 'ios') ||
   raise('Building MobileVLCKit failed; see package-libvlc/build/vlckit-ios.log')
 
 Pod::Spec.new do |s|
