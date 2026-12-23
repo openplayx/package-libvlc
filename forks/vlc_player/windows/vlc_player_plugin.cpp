@@ -428,7 +428,7 @@ class WindowsVlcPlayer {
   EncodableMap GetMediaInfo() { return MediaInfo(core_->GetMediaInfo()); }
   EncodableMap GetMediaStats() { return MediaStats(core_->GetMediaStats()); }
 
-  void Dispose() {
+  void Dispose(bool detach_flutter = true) {
     if (disposed_.exchange(true)) {
       return;
     }
@@ -441,20 +441,37 @@ class WindowsVlcPlayer {
       std::lock_guard<std::mutex> lock(event_mutex_);
       event_sink_.reset();
     }
-    event_channel_.SetStreamHandler(nullptr);
+    // During engine teardown (~VlcPlayerPlugin), Flutter has already detached
+    // the engine from the desktop messenger; calling SetStreamHandler(nullptr)
+    // crashes in FlutterDesktopMessengerSetCallback on a null engine pointer.
+    const bool can_detach = detach_flutter && IsMessengerAvailable();
+    if (can_detach) {
+      event_channel_.SetStreamHandler(nullptr);
+    }
 
     if (core_ != nullptr) {
       core_->Dispose();
       core_.reset();
     }
     if (texture_id_ != -1) {
-      texture_registrar_->UnregisterTexture(texture_id_);
+      if (can_detach) {
+        texture_registrar_->UnregisterTexture(texture_id_);
+      }
       texture_id_ = -1;
     }
     texture_.reset();
   }
 
  private:
+  bool IsMessengerAvailable() const {
+    if (messenger_ref_ == nullptr) {
+      return true;
+    }
+    FlutterDesktopMessengerLock(messenger_ref_);
+    const bool available = FlutterDesktopMessengerIsAvailable(messenger_ref_);
+    FlutterDesktopMessengerUnlock(messenger_ref_);
+    return available;
+  }
   template <typename Operation>
   std::string RunAndSendSnapshot(Operation operation) {
     const std::string error = operation();
@@ -611,6 +628,11 @@ VlcPlayerPlugin::VlcPlayerPlugin(flutter::BinaryMessenger *messenger,
       messenger_ref_(messenger_ref) {}
 
 VlcPlayerPlugin::~VlcPlayerPlugin() {
+  for (auto &entry : players_) {
+    if (entry.second != nullptr) {
+      entry.second->Dispose(/*detach_flutter=*/false);
+    }
+  }
   players_.clear();
   if (messenger_ref_ != nullptr) {
     FlutterDesktopMessengerRelease(messenger_ref_);
