@@ -217,6 +217,20 @@ enum PlayerDeinterlace {
   off,
 }
 
+/// Picture enhancement of SDR video.
+enum PlayerEnhancement {
+  off,
+
+  /// Better scaling, debanding and light sharpening.
+  standard,
+
+  /// [standard] with FSR upscaling, for films and series.
+  movie,
+
+  /// [standard] with Anime4K, for animation.
+  anime,
+}
+
 /// Application-facing contract; native VLC types stay inside this package.
 abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
   PlayerBackend() : super(const PlayerSnapshot());
@@ -293,6 +307,24 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
 
   /// Kept for later media too. A no-op without [supportsDeinterlace].
   Future<void> setDeinterlace(PlayerDeinterlace mode) async {}
+
+  bool get supportsEnhancement => false;
+
+  /// What the current video gets: less than what was chosen for HDR video
+  /// and where the device is too slow for it.
+  PlayerEnhancement get activeEnhancement => PlayerEnhancement.off;
+
+  /// Kept for later media too. A no-op without [supportsEnhancement].
+  Future<void> setEnhancement(PlayerEnhancement mode) async {}
+
+  bool get supportsHighlights => false;
+
+  /// Whether the current video gets it: HDR video keeps its own highlights.
+  bool get activeHighlights => false;
+
+  /// Shows the highlights of SDR video brighter than its white, on displays
+  /// that can. Kept for later media too. A no-op without [supportsHighlights].
+  Future<void> setHighlights(bool enabled) async {}
 
   /// PNG bytes of the current video frame.
   Future<Uint8List> takeSnapshot() =>
