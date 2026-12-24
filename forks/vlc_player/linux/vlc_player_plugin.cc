@@ -58,6 +58,31 @@ FlValue* TrackDescriptions(
   return result;
 }
 
+FlValue* Titles(const std::vector<vlc_player::VlcTitle>& titles) {
+  FlValue* result = fl_value_new_list();
+  for (const auto& title : titles) {
+    FlValue* item = fl_value_new_map();
+    fl_value_set_string_take(item, "id", fl_value_new_int(title.id));
+    fl_value_set_string_take(item, "name", StringOrNull(title.name));
+    fl_value_set_string_take(item, "duration",
+                             fl_value_new_int(title.duration));
+    fl_value_set_string_take(item, "isMenu", fl_value_new_bool(title.is_menu));
+    fl_value_append_take(result, item);
+  }
+  return result;
+}
+
+FlValue* Chapters(const std::vector<vlc_player::VlcChapter>& chapters) {
+  FlValue* result = fl_value_new_list();
+  for (const auto& chapter : chapters) {
+    FlValue* item = fl_value_new_map();
+    fl_value_set_string_take(item, "name", StringOrNull(chapter.name));
+    fl_value_set_string_take(item, "start", fl_value_new_int(chapter.start));
+    fl_value_append_take(result, item);
+  }
+  return result;
+}
+
 FlValue* MediaTrackInfo(const vlc_player::VlcMediaTrackInfo& track) {
   FlValue* info = fl_value_new_map();
   fl_value_set_string_take(info, "type", fl_value_new_string(track.type.c_str()));
@@ -366,6 +391,16 @@ class LinuxVlcPlayer {
   std::string AddSubtitle(const std::string& uri) {
     return core_->AddSubtitle(uri);
   }
+  FlValue* GetChapters() { return Chapters(core_->GetChapters()); }
+
+  FlValue* GetTitles() { return Titles(core_->GetTitles()); }
+  int GetCurrentTitle() { return core_->GetCurrentTitle(); }
+  std::string SetTitle(int id) { return core_->SetTitle(id); }
+  std::string Navigate(unsigned action) { return core_->Navigate(action); }
+  std::string SendMouse(double x, double y, bool click) {
+    return core_->SendMouse(x, y, click);
+  }
+  std::string SetDeinterlace(int mode) { return core_->SetDeinterlace(mode); }
   FlValue* GetMediaInfo() { return MediaInfo(core_->GetMediaInfo()); }
   FlValue* GetMediaStats() { return MediaStats(core_->GetMediaStats()); }
 
@@ -743,6 +778,43 @@ static FlMethodResponse* handle_method(VlcPlayerPlugin* self,
     if (error == "A non-empty subtitle uri is required.") {
       return error_response("invalid_args", error);
     }
+  } else if (strcmp(method, "getDiscState") == 0) {
+    g_autoptr(FlValue) result = fl_value_new_map();
+    fl_value_set_string_take(result, "titles", player->GetTitles());
+    fl_value_set_string_take(result, "current",
+                             fl_value_new_int(player->GetCurrentTitle()));
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "getChapters") == 0) {
+    g_autoptr(FlValue) result = player->GetChapters();
+    return FL_METHOD_RESPONSE(fl_method_success_response_new(result));
+  } else if (strcmp(method, "setTitle") == 0) {
+    int64_t id = 0;
+    if (!ReadInt(arguments, "id", &id) || id < 0) {
+      return error_response("invalid_args", "A non-negative title id is required.");
+    }
+    error = player->SetTitle(static_cast<int>(id));
+  } else if (strcmp(method, "navigate") == 0) {
+    int64_t action = 0;
+    if (!ReadInt(arguments, "action", &action) || action < 0 || action > 4) {
+      return error_response("invalid_args", "A navigation action from 0 to 4 is required.");
+    }
+    error = player->Navigate(static_cast<unsigned>(action));
+  } else if (strcmp(method, "sendMouse") == 0) {
+    double x = 0;
+    double y = 0;
+    int64_t click = 0;
+    if (!ReadDouble(arguments, "x", &x) || !ReadDouble(arguments, "y", &y) ||
+        !ReadInt(arguments, "click", &click) || !(x >= 0 && x <= 1) ||
+        !(y >= 0 && y <= 1)) {
+      return error_response("invalid_args", "A position from 0 to 1 is required.");
+    }
+    error = player->SendMouse(x, y, click != 0);
+  } else if (strcmp(method, "setDeinterlace") == 0) {
+    int64_t mode = 0;
+    if (!ReadInt(arguments, "mode", &mode) || mode < -1 || mode > 1) {
+      return error_response("invalid_args", "A deinterlace mode from -1 to 1 is required.");
+    }
+    error = player->SetDeinterlace(static_cast<int>(mode));
   } else if (strcmp(method, "getMediaInfo") == 0) {
     g_autoptr(FlValue) result = player->GetMediaInfo();
     return FL_METHOD_RESPONSE(fl_method_success_response_new(result));

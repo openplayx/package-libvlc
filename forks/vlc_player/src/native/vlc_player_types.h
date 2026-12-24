@@ -13,6 +13,20 @@ struct VlcTrackDescription {
   std::string language;
 };
 
+// One title of a disc, as numbered by VLC (0 is the DVD menu).
+struct VlcTitle {
+  int id = 0;
+  std::string name;
+  int64_t duration = 0;
+  bool is_menu = false;
+};
+
+// A chapter of the title that plays.
+struct VlcChapter {
+  std::string name;
+  int64_t start = 0;
+};
+
 struct VlcMediaTrackInfo {
   std::string type = "unknown";
   std::string codec;

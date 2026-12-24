@@ -181,6 +181,30 @@ public class VlcPlayerPlugin: NSObject, @preconcurrency FlutterPlugin {
         return
       }
       player.addSubtitle(uri, result: result)
+    case "getDiscState":
+      result(player.getDiscState())
+    case "getChapters":
+      result(player.getChapters())
+    case "setTitle":
+      guard let id = Self.intValue(arguments["id"]), player.setTitle(id) else {
+        result(FlutterError(code: "title_not_found", message: "The title was not found.", details: nil))
+        return
+      }
+      result(nil)
+    case "navigate":
+      guard let action = Self.intValue(arguments["action"]), (0...4).contains(action) else {
+        result(FlutterError(code: "invalid_args", message: "A navigation action from 0 to 4 is required.", details: nil))
+        return
+      }
+      player.navigate(action)
+      result(nil)
+    case "setDeinterlace":
+      guard let mode = Self.intValue(arguments["mode"]), (-1...1).contains(mode) else {
+        result(FlutterError(code: "invalid_args", message: "A deinterlace mode from -1 to 1 is required.", details: nil))
+        return
+      }
+      player.setDeinterlace(mode)
+      result(nil)
     case "getMediaInfo":
       result(player.getMediaInfo())
     case "getMediaStats":
@@ -470,6 +494,55 @@ final class VlcPlayerPlatformView: NSObject, @preconcurrency VLCMediaPlayerDeleg
       return
     }
     result(nil)
+  }
+
+  /// Titles of the current disc; empty for other media.
+  func getDiscState() -> [String: Any] {
+    let titles = mediaPlayer.titleDescriptions as? [[String: Any]] ?? []
+    return [
+      "titles": titles.enumerated().map { index, title -> [String: Any?] in
+        [
+          "id": index,
+          "name": title[VLCTitleDescriptionName] as? String,
+          "duration": (title[VLCTitleDescriptionDuration] as? NSNumber)?.intValue ?? 0,
+          "isMenu": (title[VLCTitleDescriptionIsMenu] as? NSNumber)?.boolValue ?? false,
+        ]
+      },
+      "current": Int(mediaPlayer.currentTitleIndex),
+    ]
+  }
+
+  /// Chapters of the title that plays.
+  func getChapters() -> [[String: Any?]] {
+    let chapters = mediaPlayer.chapterDescriptions(ofTitle: -1) as? [[String: Any]] ?? []
+    return chapters.map { chapter in
+      [
+        "name": chapter[VLCChapterDescriptionName] as? String,
+        "start": (chapter[VLCChapterDescriptionTimeOffset] as? NSNumber)?.intValue ?? 0,
+      ]
+    }
+  }
+
+  func setTitle(_ id: Int) -> Bool {
+    guard id >= 0, id < mediaPlayer.titleDescriptions.count else {
+      return false
+    }
+    mediaPlayer.currentTitleIndex = Int32(id)
+    return true
+  }
+
+  func navigate(_ action: Int) {
+    guard let action = VLCMediaPlaybackNavigationAction(rawValue: UInt32(action)) else {
+      return
+    }
+    mediaPlayer.perform(action)
+  }
+
+  func setDeinterlace(_ mode: Int) {
+    guard let mode = VLCDeinterlace(rawValue: mode) else {
+      return
+    }
+    mediaPlayer.setDeinterlace(mode, withFilter: "yadif2x")
   }
 
   func getMediaInfo() -> [String: Any?] {

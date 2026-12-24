@@ -208,6 +208,30 @@ EncodableList TrackDescriptions(
   return result;
 }
 
+EncodableList Titles(const std::vector<VlcTitle> &titles) {
+  EncodableList result;
+  for (const auto &title : titles) {
+    EncodableMap item;
+    item[EncodableValue("id")] = EncodableValue(title.id);
+    item[EncodableValue("name")] = NullableString(title.name);
+    item[EncodableValue("duration")] = EncodableValue(title.duration);
+    item[EncodableValue("isMenu")] = EncodableValue(title.is_menu);
+    result.push_back(EncodableValue(item));
+  }
+  return result;
+}
+
+EncodableList Chapters(const std::vector<VlcChapter> &chapters) {
+  EncodableList result;
+  for (const auto &chapter : chapters) {
+    EncodableMap item;
+    item[EncodableValue("name")] = NullableString(chapter.name);
+    item[EncodableValue("start")] = EncodableValue(chapter.start);
+    result.push_back(EncodableValue(item));
+  }
+  return result;
+}
+
 EncodableValue MediaTrackInfo(const VlcMediaTrackInfo &track) {
   EncodableMap info;
   info[EncodableValue("type")] = EncodableValue(track.type);
@@ -425,6 +449,16 @@ class WindowsVlcPlayer {
   std::string AddSubtitle(const std::string &uri) {
     return core_->AddSubtitle(uri);
   }
+  EncodableList GetChapters() { return Chapters(core_->GetChapters()); }
+
+  EncodableList GetTitles() { return Titles(core_->GetTitles()); }
+  int GetCurrentTitle() { return core_->GetCurrentTitle(); }
+  std::string SetTitle(int id) { return core_->SetTitle(id); }
+  std::string Navigate(unsigned action) { return core_->Navigate(action); }
+  std::string SendMouse(double x, double y, bool click) {
+    return core_->SendMouse(x, y, click);
+  }
+  std::string SetDeinterlace(int mode) { return core_->SetDeinterlace(mode); }
   EncodableMap GetMediaInfo() { return MediaInfo(core_->GetMediaInfo()); }
   EncodableMap GetMediaStats() { return MediaStats(core_->GetMediaStats()); }
 
@@ -807,6 +841,48 @@ void VlcPlayerPlugin::HandleMethodCall(
       result->Error("invalid_args", error);
       return;
     }
+  } else if (method_call.method_name() == "getDiscState") {
+    EncodableMap state;
+    state[EncodableValue("titles")] = EncodableValue(player->GetTitles());
+    state[EncodableValue("current")] =
+        EncodableValue(player->GetCurrentTitle());
+    result->Success(EncodableValue(state));
+    return;
+  } else if (method_call.method_name() == "getChapters") {
+    result->Success(EncodableValue(player->GetChapters()));
+    return;
+  } else if (method_call.method_name() == "setTitle") {
+    int64_t id = 0;
+    if (!ReadInt64(*arguments, "id", &id) || id < 0) {
+      result->Error("invalid_args", "A non-negative title id is required.");
+      return;
+    }
+    error = player->SetTitle(static_cast<int>(id));
+  } else if (method_call.method_name() == "navigate") {
+    int64_t action = 0;
+    if (!ReadInt64(*arguments, "action", &action) || action < 0 || action > 4) {
+      result->Error("invalid_args", "A navigation action from 0 to 4 is required.");
+      return;
+    }
+    error = player->Navigate(static_cast<unsigned>(action));
+  } else if (method_call.method_name() == "sendMouse") {
+    double x = 0;
+    double y = 0;
+    int64_t click = 0;
+    if (!ReadDouble(*arguments, "x", &x) || !ReadDouble(*arguments, "y", &y) ||
+        !ReadInt64(*arguments, "click", &click) || !(x >= 0 && x <= 1) ||
+        !(y >= 0 && y <= 1)) {
+      result->Error("invalid_args", "A position from 0 to 1 is required.");
+      return;
+    }
+    error = player->SendMouse(x, y, click != 0);
+  } else if (method_call.method_name() == "setDeinterlace") {
+    int64_t mode = 0;
+    if (!ReadInt64(*arguments, "mode", &mode) || mode < -1 || mode > 1) {
+      result->Error("invalid_args", "A deinterlace mode from -1 to 1 is required.");
+      return;
+    }
+    error = player->SetDeinterlace(static_cast<int>(mode));
   } else if (method_call.method_name() == "getMediaInfo") {
     result->Success(EncodableValue(player->GetMediaInfo()));
     return;

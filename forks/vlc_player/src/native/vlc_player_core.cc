@@ -12,8 +12,134 @@
 #include <thread>
 #include <utility>
 
+#ifdef _WIN32
+#include <windows.h>
+#else
+#include <dlfcn.h>
+#endif
+
 namespace vlc_player {
 namespace {
+
+// libVLC 3 has no call that sends the pointer to a video drawn into memory,
+// opens the menu of a DVD, or sets automatic deinterlacing again. VLC's own
+// interfaces do so with functions libvlccore exports. These declarations
+// mirror vlc_variables.h and vlc_input.h of the pinned 3.0 sources
+// (tool/vlc-sources.env); check them when that version changes.
+class VlcCoreVariables {
+ public:
+  union Value {
+    int64_t integer;
+    void* address;
+    struct {
+      int32_t x;
+      int32_t y;
+    } coords;
+  };
+
+  static const VlcCoreVariables& Get() {
+    static const VlcCoreVariables instance;
+    return instance;
+  }
+
+  bool available() const {
+    return children_ != nullptr && release_ != nullptr && type_ != nullptr &&
+           set_ != nullptr && control_ != nullptr;
+  }
+
+  void SetInteger(void* object, const char* name, int64_t integer) const {
+    Value value;
+    value.integer = integer;
+    set_(object, name, kInteger, value);
+  }
+
+  // Opens the title menu of a disc, or its root menu.
+  bool OpenMenu(void* player) const {
+    bool opened = false;
+    // Only inputs have this variable.
+    ForEachChild(player, "intf-event", kInteger, [&](void* input) {
+      opened = control_(input, kInputNavMenu, nullptr) == 0 || opened;
+    });
+    return opened;
+  }
+
+  // Calls [use] with each video output of [player]; returns how many.
+  template <typename Use>
+  int ForEachVideoOutput(void* player, Use use) const {
+    // Only video outputs have this variable.
+    return ForEachChild(player, "mouse-moved", kCoords, use);
+  }
+
+  // Calls [use] with the children of [player] that have [variable].
+  template <typename Use>
+  int ForEachChild(void* player, const char* variable, int type,
+                   Use use) const {
+    List* list = children_(player);
+    if (list == nullptr) {
+      return 0;
+    }
+    int count = 0;
+    for (int i = 0; i < list->count; ++i) {
+      void* object = list->values[i].address;
+      if ((type_(object, variable) & kClass) == type) {
+        use(object);
+        ++count;
+      }
+    }
+    release_(list);
+    return count;
+  }
+
+  void SetCoords(void* object, const char* name, int32_t x, int32_t y) const {
+    Value value;
+    value.coords.x = x;
+    value.coords.y = y;
+    set_(object, name, kCoords, value);
+  }
+
+ private:
+  struct List {
+    int type;
+    int count;
+    Value* values;
+  };
+  static constexpr int kInteger = 0x0030;
+  static constexpr int kCoords = 0x00A0;
+  static constexpr int kClass = 0x00f0;
+  static constexpr int kInputNavMenu = 19;
+
+  VlcCoreVariables() {
+#ifdef _WIN32
+    HMODULE core = GetModuleHandleW(L"libvlccore.dll");
+    if (core == nullptr) {
+      return;
+    }
+    const auto find = [core](const char* name) {
+      return reinterpret_cast<void*>(GetProcAddress(core, name));
+    };
+#else
+    // Already loaded as a dependency of libvlc.
+    void* core = dlopen("libvlccore.so.9", RTLD_LAZY | RTLD_NOLOAD);
+    if (core == nullptr) {
+      return;
+    }
+    const auto find = [core](const char* name) { return dlsym(core, name); };
+#endif
+    children_ = reinterpret_cast<List* (*)(void*)>(find("vlc_list_children"));
+    release_ = reinterpret_cast<void (*)(List*)>(find("vlc_list_release"));
+    type_ = reinterpret_cast<int (*)(void*, const char*)>(find("var_Type"));
+    set_ = reinterpret_cast<int (*)(void*, const char*, int, Value)>(
+        find("var_SetChecked"));
+    control_ = reinterpret_cast<int (*)(void*, int, ...)>(
+        find("input_Control"));
+  }
+
+  List* (*children_)(void*) = nullptr;
+  void (*release_)(List*) = nullptr;
+  int (*type_)(void*, const char*) = nullptr;
+  int (*set_)(void*, const char*, int, Value) = nullptr;
+  int (*control_)(void*, int, ...) = nullptr;
+};
 
 int64_t NonNegative(libvlc_time_t value) {
   return std::max<int64_t>(0, value);
@@ -120,6 +246,32 @@ VlcPlayerCore::VlcPlayerCore(std::vector<std::string> options,
       []() {});
 }
 
+// The frames handed to us are not corrected for their pixel shape: a DVD's are
+// 720x480 whether the picture is 4:3 or 16:9. The track list cannot tell either,
+// as it keeps the tracks of titles that were left and has no shape for a still
+// menu. The size VLC would give its window is right for all of these, and it
+// is logged whenever it changes.
+void VlcPlayerCore::OnDisplaySize(const char* format, va_list args) {
+  char buffer[128];
+  if (std::vsnprintf(buffer, sizeof(buffer), format, args) < 0) {
+    return;
+  }
+  const char* label = "'resize' ";
+  const char* size = std::strstr(buffer, label);
+  if (size == nullptr) {
+    return;
+  }
+  char* end = nullptr;
+  const long width = std::strtol(size + std::strlen(label), &end, 10);
+  const long height = *end == 'x' ? std::strtol(end + 1, nullptr, 10) : 0;
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(video_mutex_);
+  display_width_ = static_cast<int>(width);
+  display_height_ = static_cast<int>(height);
+}
+
 // VLC only reports the decoder it picked in its log. This runs on VLC's own
 // threads for every message, so the format is checked before formatting.
 void VlcPlayerCore::OnLog(void* data,
@@ -128,6 +280,10 @@ void VlcPlayerCore::OnLog(void* data,
                           const char* format,
                           va_list args) {
   if (data == nullptr || format == nullptr) {
+    return;
+  }
+  if (std::strstr(format, "VoutDisplayEvent 'resize' %dx%d") != nullptr) {
+    static_cast<VlcPlayerCore*>(data)->OnDisplaySize(format, args);
     return;
   }
   const bool module = std::strstr(format, "using %s module \"%s\"") != nullptr;
@@ -407,6 +563,134 @@ std::string VlcPlayerCore::AddSubtitle(const std::string& uri) {
   return "";
 }
 
+std::vector<VlcTitle> VlcPlayerCore::GetTitles() {
+  if (!is_valid()) {
+    return {};
+  }
+  libvlc_title_description_t** titles = nullptr;
+  const int count = libvlc_media_player_get_full_title_descriptions(
+      player_->get(), &titles);
+  if (count <= 0) {
+    return {};
+  }
+  std::vector<VlcTitle> result;
+  for (int i = 0; i < count; ++i) {
+    VlcTitle title;
+    title.id = i;
+    title.name = titles[i]->psz_name == nullptr ? "" : titles[i]->psz_name;
+    title.duration = NonNegative(titles[i]->i_duration);
+    title.is_menu = (titles[i]->i_flags & libvlc_title_menu) != 0;
+    result.push_back(std::move(title));
+  }
+  libvlc_title_descriptions_release(titles, static_cast<unsigned>(count));
+  return result;
+}
+
+std::vector<VlcChapter> VlcPlayerCore::GetChapters() {
+  if (!is_valid()) {
+    return {};
+  }
+  libvlc_chapter_description_t** chapters = nullptr;
+  const int count = libvlc_media_player_get_full_chapter_descriptions(
+      player_->get(), -1, &chapters);
+  if (count <= 0) {
+    return {};
+  }
+  std::vector<VlcChapter> result;
+  for (int i = 0; i < count; ++i) {
+    VlcChapter chapter;
+    chapter.name = chapters[i]->psz_name == nullptr ? "" : chapters[i]->psz_name;
+    chapter.start = NonNegative(chapters[i]->i_time_offset);
+    result.push_back(std::move(chapter));
+  }
+  libvlc_chapter_descriptions_release(chapters, static_cast<unsigned>(count));
+  return result;
+}
+
+int VlcPlayerCore::GetCurrentTitle() {
+  return is_valid() ? player_->title() : -1;
+}
+
+std::string VlcPlayerCore::SetTitle(int id) {
+  if (const auto error = ActiveError(); !error.empty()) {
+    return error;
+  }
+  if (id < 0 || id >= player_->titleCount()) {
+    return "Title " + std::to_string(id) + " was not found.";
+  }
+  // Choosing a DVD's menu as a title only tries its root menu. Without one,
+  // libVLC plays on but reports the menu.
+  const auto& core = VlcCoreVariables::Get();
+  if (id == 0 && core.available()) {
+    const auto titles = GetTitles();
+    if (!titles.empty() && titles.front().is_menu &&
+        core.OpenMenu(player_->get())) {
+      return "";
+    }
+  }
+  player_->setTitle(id);
+  return "";
+}
+
+std::string VlcPlayerCore::Navigate(unsigned action) {
+  if (const auto error = ActiveError(); !error.empty()) {
+    return error;
+  }
+  player_->navigate(action);
+  return "";
+}
+
+std::string VlcPlayerCore::SendMouse(double x, double y, bool click) {
+  if (const auto error = ActiveError(); !error.empty()) {
+    return error;
+  }
+  const auto& core = VlcCoreVariables::Get();
+  // The size of the frames on screen: the media lists the tracks of titles that
+  // were left as well, and those of a disc can stay without a size.
+  uint32_t width = 0;
+  uint32_t height = 0;
+  {
+    std::lock_guard<std::mutex> lock(video_mutex_);
+    width = video_width_;
+    height = video_height_;
+  }
+  if (!core.available() || width == 0 || height == 0) {
+    return "The video does not accept a pointer.";
+  }
+  const auto px = static_cast<int32_t>(x * width);
+  const auto py = static_cast<int32_t>(y * height);
+  const int outputs =
+      core.ForEachVideoOutput(player_->get(), [&](void* output) {
+        core.SetCoords(output, "mouse-moved", px, py);
+        if (click) {
+          core.SetCoords(output, "mouse-clicked", px, py);
+        }
+      });
+  return outputs > 0 ? "" : "The video does not accept a pointer.";
+}
+
+std::string VlcPlayerCore::SetDeinterlace(int mode) {
+  if (const auto error = ActiveError(); !error.empty()) {
+    return error;
+  }
+  if (mode == 0) {
+    libvlc_video_set_deinterlace(player_->get(), nullptr);
+    return "";
+  }
+  libvlc_video_set_deinterlace(player_->get(), "yadif2x");
+  if (mode < 0) {
+    const auto& core = VlcCoreVariables::Get();
+    if (!core.available()) {
+      return "Automatic deinterlacing is not available.";
+    }
+    core.SetInteger(player_->get(), "deinterlace", -1);
+    core.ForEachVideoOutput(player_->get(), [&](void* output) {
+      core.SetInteger(output, "deinterlace", -1);
+    });
+  }
+  return "";
+}
+
 VlcMediaInfo VlcPlayerCore::GetMediaInfo() {
   VlcMediaInfo info;
   if (!is_valid()) {
@@ -512,7 +796,15 @@ VlcSnapshot VlcPlayerCore::Snapshot() {
       error_code_ = "playback_error";
       error_description_ = "VLC encountered an error while playing the media.";
     }
-    snapshot.state = state_override_.empty() ? StateName(state) : state_override_;
+    if (!state_override_.empty()) {
+      snapshot.state = state_override_;
+    } else if (state == libvlc_NothingSpecial) {
+      // libVLC has the media but its input has not begun yet. "idle" after
+      // "opening" would read as if it had given up.
+      snapshot.state = "opening";
+    } else {
+      snapshot.state = StateName(state);
+    }
     snapshot.volume = volume_;
     snapshot.error_code = error_code_;
     snapshot.error_description = error_description_;
@@ -530,6 +822,21 @@ VlcSnapshot VlcPlayerCore::Snapshot() {
     std::lock_guard<std::mutex> lock(video_mutex_);
     snapshot.video_width = video_width_;
     snapshot.video_height = video_height_;
+    if (video_width_ > 0 && video_height_ > 0 && display_height_ > 0) {
+      // Only the ratio counts, as VLC may keep an earlier height. VLC rounds
+      // down, so less than one of its pixels is no other shape. Like VLC and
+      // mpv, enlarge one side rather than shrink the other.
+      const int64_t wide = int64_t{display_width_} * video_height_;
+      const int64_t tall = int64_t{display_height_} * video_width_;
+      const int64_t pixel = (std::max)(video_width_, video_height_);
+      if (wide > tall + pixel) {
+        snapshot.video_width = std::llround(
+            static_cast<double>(wide) / display_height_);
+      } else if (tall > wide + pixel) {
+        snapshot.video_height = std::llround(
+            static_cast<double>(tall) / display_width_);
+      }
+    }
   }
   return snapshot;
 }

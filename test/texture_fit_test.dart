@@ -42,6 +42,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
+        expect(find.byType(Texture), findsNothing);
         controller.value = VlcPlayerValue(videoSize: source);
         await tester.pump();
         final viewport = tester.getRect(find.byType(VlcPlayer));

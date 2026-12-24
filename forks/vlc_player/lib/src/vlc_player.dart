@@ -216,9 +216,11 @@ class _VlcPlayerState extends State<VlcPlayer> {
   Widget _fitTexture(int textureId, Size? videoSize) {
     final texture = Texture(textureId: textureId);
     final size = videoSize;
-    if (widget.fit == VlcVideoFit.fill || size == null) {
+    if (widget.fit == VlcVideoFit.fill) {
       return SizedBox.expand(child: texture);
     }
+    // A first frame can come before its size; it would show distorted.
+    if (size == null) return const SizedBox.expand();
 
     final sizedTexture = SizedBox(
       width: size.width,

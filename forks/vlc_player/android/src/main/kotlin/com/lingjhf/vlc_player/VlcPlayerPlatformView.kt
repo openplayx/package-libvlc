@@ -370,6 +370,54 @@ internal class VlcPlayerPlatformView(
         result.success(null)
     }
 
+    /** Titles of the current disc; empty for other media. */
+    fun getDiscState(result: MethodChannel.Result) {
+        if (!ensureActive(result)) {
+            return
+        }
+        val titles = mediaPlayer.titles.orEmpty().mapIndexed { index, title ->
+            mapOf(
+                "id" to index,
+                "name" to title.name,
+                "duration" to title.duration,
+                "isMenu" to title.isMenu,
+            )
+        }
+        result.success(mapOf("titles" to titles, "current" to mediaPlayer.title))
+    }
+
+    /** Chapters of the title that plays. */
+    fun getChapters(result: MethodChannel.Result) {
+        if (!ensureActive(result)) {
+            return
+        }
+        result.success(
+            mediaPlayer.getChapters(-1).orEmpty().map { chapter ->
+                mapOf("name" to chapter.name, "start" to chapter.timeOffset)
+            },
+        )
+    }
+
+    fun setTitle(id: Int, result: MethodChannel.Result) {
+        if (!ensureActive(result)) {
+            return
+        }
+        if (id >= mediaPlayer.titles.orEmpty().size) {
+            result.error("title_not_found", "Title $id was not found.", null)
+            return
+        }
+        mediaPlayer.title = id
+        result.success(null)
+    }
+
+    fun navigate(action: Int, result: MethodChannel.Result) {
+        if (!ensureActive(result)) {
+            return
+        }
+        mediaPlayer.navigate(action)
+        result.success(null)
+    }
+
     fun getMediaInfo(result: MethodChannel.Result) {
         if (!ensureActive(result)) {
             return

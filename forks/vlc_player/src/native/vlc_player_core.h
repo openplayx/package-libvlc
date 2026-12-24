@@ -54,6 +54,17 @@ class VlcPlayerCore {
   std::string SetSubtitleTrack(int id);
   std::string DisableSubtitle();
   std::string AddSubtitle(const std::string& uri);
+  // Titles of the current disc; empty for other media.
+  std::vector<VlcTitle> GetTitles();
+  std::vector<VlcChapter> GetChapters();
+  int GetCurrentTitle();
+  std::string SetTitle(int id);
+  // A libvlc_navigate_mode_t: moves in or activates a disc menu.
+  std::string Navigate(unsigned action);
+  // Points at (and clicks) the video, in 0..1 of its width and height.
+  std::string SendMouse(double x, double y, bool click);
+  // -1 deinterlaces interlaced video only, 0 never, 1 always.
+  std::string SetDeinterlace(int mode);
   VlcMediaInfo GetMediaInfo();
   VlcMediaStats GetMediaStats();
 
@@ -88,6 +99,7 @@ class VlcPlayerCore {
                     const libvlc_log_t* context,
                     const char* format,
                     va_list args);
+  void OnDisplaySize(const char* format, va_list args);
 
   static std::string StateName(libvlc_state_t state);
   static bool IsReadyState(const std::string& state);
@@ -111,6 +123,9 @@ class VlcPlayerCore {
   uint32_t video_width_ = 0;
   uint32_t video_height_ = 0;
   uint32_t video_pitch_ = 0;
+  // The size VLC would show the picture at, of which only the ratio is used.
+  int display_width_ = 0;
+  int display_height_ = 0;
   uint64_t render_generation_ = 0;
   uint64_t texture_generation_ = 0;
 

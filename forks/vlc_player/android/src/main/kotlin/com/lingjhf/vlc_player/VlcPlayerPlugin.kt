@@ -149,6 +149,24 @@ class VlcPlayerPlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
                 }
                 player.addSubtitle(uri, result)
             }
+            "getDiscState" -> player.getDiscState(result)
+            "getChapters" -> player.getChapters(result)
+            "setTitle" -> {
+                val id = call.argument<Number>("id")?.toInt()
+                if (id == null || id < 0) {
+                    result.error("invalid_args", "A non-negative title id is required.", null)
+                    return
+                }
+                player.setTitle(id, result)
+            }
+            "navigate" -> {
+                val action = call.argument<Number>("action")?.toInt()
+                if (action == null || action !in 0..4) {
+                    result.error("invalid_args", "A navigation action from 0 to 4 is required.", null)
+                    return
+                }
+                player.navigate(action, result)
+            }
             "getMediaInfo" -> player.getMediaInfo(result)
             "getMediaStats" -> player.getMediaStats(result)
             else -> result.notImplemented()

@@ -210,11 +210,44 @@ abstract class VlcPlayerController extends ValueNotifier<VlcPlayerValue> {
   /// [uri] can point to a local file or a remote subtitle URL supported by VLC.
   Future<void> addSubtitle(Uri uri);
 
+  /// The titles of the current disc and the index of the playing one.
+  Future<({List<VlcTitle> titles, int current})> getDiscState();
+
+  /// The chapters of the title that plays, in order.
+  Future<List<({Duration start, String? name})>> getChapters();
+
+  /// Plays the disc title with the [VlcTitle.id] [id].
+  Future<void> setTitle(int id);
+
+  /// Sends a `libvlc_navigate_mode_t` [action] to a disc menu.
+  Future<void> navigate(int action);
+
+  /// Points at the video, [x] and [y] in 0..1 of its size, and clicks there
+  /// with [click]. Windows and Linux only.
+  Future<void> sendMouse(double x, double y, {bool click = false});
+
+  /// -1 deinterlaces interlaced video only, 0 never, 1 always. Not on Android.
+  Future<void> setDeinterlace(int mode);
+
   /// Returns metadata and discovered track details for the current media.
   Future<VlcMediaInfo> getMediaInfo();
 
   /// Returns runtime statistics for the current media session.
   Future<VlcMediaStats> getMediaStats();
+}
+
+/// One title of a disc, such as the film, an episode or the menu.
+final class VlcTitle {
+  const VlcTitle({
+    required this.id,
+    this.name,
+    this.duration = Duration.zero,
+    this.isMenu = false,
+  });
+  final int id;
+  final String? name;
+  final Duration duration;
+  final bool isMenu;
 }
 
 const MethodChannel _methodChannel = MethodChannel('vlc_player');
@@ -741,6 +774,49 @@ class _VlcPlayerController extends VlcPlayerController
     }
     return _invoke('addSubtitle', <String, Object?>{'uri': value});
   }
+
+  @override
+  Future<({List<VlcTitle> titles, int current})> getDiscState() async {
+    final state = await _invokeFor<Map<Object?, Object?>>('getDiscState');
+    return (
+      titles: [
+        for (final title in state?['titles'] as List? ?? const [])
+          if (title case {'id': final int id})
+            VlcTitle(
+              id: id,
+              name: title['name'] as String?,
+              duration: Duration(milliseconds: title['duration'] as int? ?? 0),
+              isMenu: title['isMenu'] == true,
+            ),
+      ],
+      current: state?['current'] as int? ?? -1,
+    );
+  }
+
+  @override
+  Future<List<({Duration start, String? name})>> getChapters() async => [
+    for (final chapter
+        in await _invokeFor<List<Object?>>('getChapters') ?? const [])
+      if (chapter case {'start': final int start})
+        (
+          start: Duration(milliseconds: start),
+          name: chapter['name'] as String?,
+        ),
+  ];
+
+  @override
+  Future<void> setTitle(int id) => _invoke('setTitle', {'id': id});
+
+  @override
+  Future<void> navigate(int action) => _invoke('navigate', {'action': action});
+
+  @override
+  Future<void> sendMouse(double x, double y, {bool click = false}) =>
+      _invoke('sendMouse', {'x': x, 'y': y, 'click': click ? 1 : 0});
+
+  @override
+  Future<void> setDeinterlace(int mode) =>
+      _invoke('setDeinterlace', {'mode': mode});
 
   @override
   Future<VlcMediaInfo> getMediaInfo() async {

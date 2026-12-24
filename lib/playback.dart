@@ -158,6 +158,56 @@ class PlayerStats {
       lostAudioBuffers;
 }
 
+/// Where a part of the media begins.
+@immutable
+class PlayerChapter {
+  const PlayerChapter(this.start, [this.name]);
+  final Duration start;
+
+  /// Null when the media does not name it.
+  final String? name;
+}
+
+/// One title of a disc: the film, an extra, an episode or the menu.
+@immutable
+class PlayerDiscTitle {
+  const PlayerDiscTitle({
+    required this.id,
+    this.name,
+    this.duration = Duration.zero,
+    this.isMenu = false,
+  });
+  final int id;
+  final String? name;
+  final Duration duration;
+  final bool isMenu;
+}
+
+@immutable
+class PlayerDiscState {
+  const PlayerDiscState({
+    required this.titles,
+    this.current,
+    this.menuActive = false,
+  });
+  final List<PlayerDiscTitle> titles;
+
+  /// [PlayerDiscTitle.id] of the playing title; null when not known.
+  final int? current;
+
+  /// Whether a menu is on screen that takes [PlayerDiscAction]s.
+  final bool menuActive;
+}
+
+enum PlayerDiscAction { up, down, left, right, select }
+
+enum PlayerDeinterlace {
+  /// Only video marked as interlaced.
+  auto,
+  on,
+  off,
+}
+
 /// Application-facing contract; native VLC types stay inside this package.
 abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
   PlayerBackend() : super(const PlayerSnapshot());
@@ -208,6 +258,33 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
   /// later media too. A no-op where [supportsSubtitleScale] is false.
   Future<void> setSubtitleScale(double scale) async {}
 
+  /// Chapters of what plays, in a disc those of the current title.
+  Future<List<PlayerChapter>> getChapters() async => const [];
+
+  /// Titles and menu of the playing disc; null when no disc is playing.
+  Future<PlayerDiscState?> getDiscState() async => null;
+
+  /// Plays a title of [getDiscState]; the menu is one of them.
+  Future<void> setDiscTitle(int id) =>
+      Future.error(UnsupportedError('disc titles'));
+
+  /// Moves the selection of the disc menu on screen, or activates it.
+  Future<void> sendDiscAction(PlayerDiscAction action) =>
+      Future.error(UnsupportedError('disc menu'));
+
+  /// Whether [sendDiscPointer] works in this backend/session.
+  bool get supportsDiscPointer => false;
+
+  /// Points at the disc menu, and activates the button there with [click].
+  /// [position] is in 0..1 of the video picture, without black bars.
+  Future<void> sendDiscPointer(Offset position, {bool click = false}) =>
+      Future.error(UnsupportedError('disc pointer'));
+
+  bool get supportsDeinterlace => false;
+
+  /// Kept for later media too. A no-op without [supportsDeinterlace].
+  Future<void> setDeinterlace(PlayerDeinterlace mode) async {}
+
   /// PNG bytes of the current video frame.
   Future<Uint8List> takeSnapshot() =>
       Future.error(UnsupportedError('snapshot'));
@@ -230,9 +307,8 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
 @visibleForTesting
 (bool?, String?) vlcDecoding(String? module, String? acceleration) {
   if (module == null || module.isEmpty) return (null, null);
-  final name = RegExp(
-    'videotoolbox|mediacodec|nvdec|omxil|mmal',
-  ).stringMatch(module.toLowerCase());
+  final name = RegExp('videotoolbox|mediacodec|nvdec|omxil|mmal')
+      .stringMatch(module.toLowerCase());
   if (name != null) return (true, name);
   if (acceleration == null || acceleration.isEmpty) return (false, null);
   final api = acceleration.toLowerCase().replaceAll(RegExp('[^a-z0-9]'), '');
@@ -240,6 +316,33 @@ abstract class PlayerBackend extends ValueNotifier<PlayerSnapshot> {
     true,
     RegExp('vaapi|vdpau|d3d11|dxva|d3d9|nvdec').stringMatch(api) ?? 'other',
   );
+}
+
+/// The chapters libVLC lists for a title.
+@visibleForTesting
+List<PlayerChapter> vlcChapters(
+  List<({Duration start, String? name})> chapters,
+) {
+  // A DVD's menu lists its submenus as chapters, all without a time.
+  if (chapters.length > 1 &&
+      chapters.every((chapter) => chapter.start == Duration.zero)) {
+    return const [];
+  }
+  return [
+    for (final chapter in chapters)
+      PlayerChapter(
+        // libVLC cuts off fractions of a millisecond. On a DVD such a time is
+        // still in the chapter before, and seeking there plays all of it.
+        chapter.start == Duration.zero
+            ? Duration.zero
+            : chapter.start + const Duration(milliseconds: 1),
+        // It also indents the names of Matroska chapters by their depth.
+        switch (chapter.name?.trim()) {
+          '' => null,
+          final name => name,
+        },
+      ),
+  ];
 }
 
 class LibVlcBackend extends PlayerBackend {
@@ -417,10 +520,14 @@ class LibVlcBackend extends PlayerBackend {
     _lastActive = PlaybackStatus.playing;
     _subtitlePlaybackStatus = null;
     _source = uri;
-    return _controller.setMedia(
+    await _controller.setMedia(
       VlcMediaSource(uri: input, mediaOptions: options),
       autoPlay: true,
     );
+    // The mode can be chosen before the native player exists.
+    if (_controller.isAttached) {
+      await _applyDeinterlace().catchError((Object _) {});
+    }
   }
 
   /// Per-media libVLC options for [uri].
@@ -568,6 +675,88 @@ class LibVlcBackend extends PlayerBackend {
       rethrow;
     }
     if (guard) _onValue();
+  }
+
+  @override
+  Future<PlayerDiscState?> getDiscState() async {
+    if (!_controller.isAttached) return null;
+    final state = await _controller.getDiscState();
+    // Other media, such as Matroska editions, can have titles without a menu.
+    if (state.titles.isEmpty) return null;
+    final current = state.titles
+        .where((title) => title.id == state.current)
+        .firstOrNull;
+    return PlayerDiscState(
+      titles: [
+        for (final title in state.titles)
+          PlayerDiscTitle(
+            id: title.id,
+            name: title.name,
+            duration: title.duration,
+            isMenu: title.isMenu,
+          ),
+      ],
+      current: current?.id,
+      menuActive: current?.isMenu ?? false,
+    );
+  }
+
+  @override
+  Future<List<PlayerChapter>> getChapters() async {
+    if (!_controller.isAttached) return const [];
+    return vlcChapters(await _controller.getChapters());
+  }
+
+  @override
+  Future<void> setDiscTitle(int id) => _controller.setTitle(id);
+
+  @override
+  Future<void> sendDiscAction(PlayerDiscAction action) => _controller.navigate(
+    // libvlc_navigate_mode_t
+    switch (action) {
+      PlayerDiscAction.select => 0,
+      PlayerDiscAction.up => 1,
+      PlayerDiscAction.down => 2,
+      PlayerDiscAction.left => 3,
+      PlayerDiscAction.right => 4,
+    },
+  );
+
+  @override
+  bool get supportsDiscPointer =>
+      defaultTargetPlatform == TargetPlatform.windows ||
+      defaultTargetPlatform == TargetPlatform.linux;
+
+  @override
+  Future<void> sendDiscPointer(Offset position, {bool click = false}) =>
+      _controller.sendMouse(
+        position.dx.clamp(0.0, 1.0),
+        position.dy.clamp(0.0, 1.0),
+        click: click,
+      );
+
+  // libVLC's Android binding has no deinterlacing call.
+  @override
+  bool get supportsDeinterlace =>
+      defaultTargetPlatform != TargetPlatform.android;
+
+  PlayerDeinterlace? _deinterlace;
+
+  @override
+  Future<void> setDeinterlace(PlayerDeinterlace mode) async {
+    if (!supportsDeinterlace) return;
+    _deinterlace = mode;
+    if (_controller.isAttached) await _applyDeinterlace();
+  }
+
+  Future<void> _applyDeinterlace() async {
+    final mode = _deinterlace;
+    if (mode == null) return;
+    await _controller.setDeinterlace(switch (mode) {
+      PlayerDeinterlace.auto => -1,
+      PlayerDeinterlace.off => 0,
+      PlayerDeinterlace.on => 1,
+    });
   }
 
   @override
