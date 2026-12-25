@@ -36,10 +36,19 @@ enum PlaybackStatus { idle, opening, playing, paused, ended, error }
 
 @immutable
 class PlayerAudioTrack {
-  const PlayerAudioTrack({required this.id, required this.name, this.language});
+  const PlayerAudioTrack({
+    required this.id,
+    required this.name,
+    this.language,
+    this.format,
+  });
   final int id;
   final String name;
   final String? language;
+
+  /// Codec and channels ("AC-3 5.1"), where the media is known to tell its
+  /// tracks apart by them, as DVDs do.
+  final String? format;
 }
 
 @immutable
